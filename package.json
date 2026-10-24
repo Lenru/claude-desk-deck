@@ -1,0 +1,16 @@
+{
+  "name": "desk-deck",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Your Claude chats on a LilyGo T4-S3 running the agents-deck panel firmware, from Windows.",
+  "type": "module",
+  "scripts": {
+    "start": "node deck.mjs",
+    "dry": "node deck.mjs --dry",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "protobufjs": "^8.8.1",
+    "serialport": "^13.0.0"
+  }
+}

@@ -1,0 +1,134 @@
+// A fake T4-S3: it speaks to the deck the way the real panel firmware does
+// (firmware/devices/t4s3-panel/src/link.c), so the bridge is proven before
+// the board arrives.
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import protobuf from "protobufjs";
+import { crc16, pack, reader, cobsEncode, cobsDecode } from "./frame.mjs";
+import { session, clip } from "./deck.mjs";
+import { parse } from "./chats.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
+const hex = a => [...a].map(b => b.toString(16).padStart(2, "0")).join(" ");
+
+test("framing matches the protocol doc's worked example", () => {
+  assert.equal(crc16(Buffer.from("123456789")), 0x29b1);
+  const pb = Frame.encode(Frame.fromObject({ seq: 1, ping: { timeMs: 5 } })).finish();
+  assert.equal(hex(pb), "08 01 62 02 08 05");
+  assert.equal(hex(pack(pb)), "0c de c1 01 08 01 62 02 08 05 88 b6 00");
+});
+
+test("COBS round-trips zeros and long runs", () => {
+  for (const data of [[0], [0, 0], [1, 0, 2], Array.from({ length: 600 }, (_, i) => i % 7 ? i & 0xff : 0), Array(300).fill(9)]) {
+    assert.deepEqual([...cobsDecode(cobsEncode(data))], data);
+  }
+});
+
+test("reader skips boot-log noise and corrupt frames", () => {
+  const got = [];
+  const feed = reader(pb => got.push(hex(pb)));
+  const good = pack(Uint8Array.from([8, 1]));
+  const bad = Uint8Array.from(good); bad[5] ^= 0xff;
+  feed(Buffer.from("ESP-ROM:esp32s3-20210327\r\n\0"));
+  feed(bad);
+  feed(good.subarray(0, 3)); feed(good.subarray(3)); // split across reads
+  assert.deepEqual(got, ["08 01"]);
+});
+
+const chat = (over = {}) => ({
+  id: "abcd1234", title: "Acme · weekly posts", status: "running", statusSinceMs: 1, unseen: false,
+  tool: "Edit", cwd: "C:\\x\\acme", folder: "acme", model: "claude-opus-5-5", modelLabel: "opus 5.5",
+  context: { used: 84_000, window: 200_000 }, lastPrompt: "draft the week", hat: { shape: "beanie", color: "teal" },
+  startedAtMs: 1, updatedAtMs: 2, ...over,
+});
+
+function fakeBoard() {
+  const frames = [];
+  const s = session(bytes => reader(pb => frames.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes), { serverName: "my-pc" });
+  const say = obj => s.feed(pack(Frame.encode(Frame.fromObject(obj)).finish()));
+  return { s, say, frames, kinds: () => frames.map(f => Object.keys(f).find(k => k !== "seq")) };
+}
+
+test("the T4-S3 conversation: hello, welcome, subscribe, snapshot, updates", () => {
+  const b = fakeBoard();
+  b.s.update([chat(), chat({ id: "ef567890", title: "WM · search", status: "waiting", hat: null })]);
+
+  b.say({ seq: 1, getState: {} });                 // before Hello: ignored
+  assert.equal(b.frames.length, 0);
+
+  b.say({ seq: 1, hello: { protocol: 1, boardId: "246f283fa9c1", type: "t4s3-panel", firmware: "1.0.0", display: { width: 450, height: 600, color: true }, inputs: [3] } });
+  assert.deepEqual(b.frames[0].welcome, { protocol: 1, serverName: "my-pc", serverVersion: "desk-deck 0.1", deviceName: "t4s3-panel-3fa9c1", scope: 1, approved: true }); // 1 = SCOPE_VIEW
+
+  b.say({ seq: 2, subscribe: { slotCount: 0, fields: 1 | 2 | 4 | 8 } });
+  assert.deepEqual(b.kinds(), ["welcome", "snapshotBegin", "agentChanged", "agentChanged", "snapshotEnd"]);
+  const [a0, a1] = [b.frames[2].agentChanged.agent, b.frames[3].agentChanged.agent];
+  assert.equal(a0.title, "Acme · weekly posts");
+  assert.equal(a0.status, 2);
+  assert.deepEqual(a0.activity, { tool: "Edit" });
+  assert.equal(a0.hat.color, "teal");
+  assert.equal(a1.slot, 1);
+  assert.equal(a1.status, 3);
+  assert.equal(a1.waiting.kind, 3);                // answer in VS Code, no buttons
+
+  b.frames.length = 0;
+  b.s.update([chat({ status: "idle", tool: "", unseen: true }), chat({ id: "ef567890", title: "WM · search", status: "waiting", hat: null })]);
+  assert.deepEqual(b.kinds(), ["agentChanged"]);  // only what changed
+  assert.equal(b.frames[0].agentChanged.agent.unseen, true);
+
+  b.frames.length = 0;
+  b.s.update([chat()]);                            // a chat left: fresh snapshot
+  assert.deepEqual(b.kinds(), ["snapshotBegin", "agentChanged", "snapshotEnd"]);
+
+  b.frames.length = 0;
+  b.say({ seq: 7, ping: { timeMs: 42 } });
+  b.say({ seq: 8, answer: { agentId: "abcd1234", promptId: "p1", key: "1" } });
+  assert.deepEqual(b.frames[0], { seq: 7, pong: { timeMs: 42 } });
+  assert.equal(b.frames[1].seq, 8);
+  assert.equal(b.frames[1].result.code, 501);
+});
+
+test("text is clipped to the firmware's buffers, UTF-8 safe", () => {
+  assert.equal(clip("short", 12), "short");
+  const long = clip("Globex · client posts and onboarding", 12);
+  assert.ok(Buffer.byteLength(long) <= 11, long);
+  assert.ok(long.endsWith("…"));
+  assert.ok(!long.includes("\uFFFD"));
+});
+
+const line = o => JSON.stringify({ sessionId: "11112222-aaaa", cwd: "C:\\Users\\dev\\Desktop\\my-dashboard", timestamp: "2026-10-24T10:00:00Z", entrypoint: "claude-vscode", ...o });
+const u = text => line({ type: "user", message: { role: "user", content: text } });
+const toolUse = (name, id = "t1") => line({ type: "assistant", message: { model: "claude-opus-5-5", stop_reason: "tool_use", usage: { input_tokens: 10, cache_read_input_tokens: 50_000, cache_creation_input_tokens: 0 }, content: [{ type: "tool_use", id, name, input: {} }] } });
+const toolResult = (id = "t1") => line({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
+const done = line({ type: "assistant", message: { model: "claude-opus-5-5", stop_reason: "end_turn", content: [{ type: "text", text: "Done, Noah." }] } });
+const titled = line({ type: "custom-title", customTitle: "OS · agents deck build" });
+const NOW = Date.parse("2026-10-24T10:01:00Z");
+
+test("chat state is read from how the transcript ends", () => {
+  const working = parse([titled, u("build the bridge"), toolUse("Read")].join("\n"), NOW, NOW);
+  assert.equal(working.status, "running");
+  assert.equal(working.tool, "Read");
+  assert.equal(working.title, "OS · agents deck build");
+  assert.deepEqual(working.hat, { shape: "wizard", color: "purple" });
+  assert.equal(working.context.used, 50_010);
+  assert.equal(working.modelLabel, "opus 5.5");
+  assert.equal(working.lastPrompt, "build the bridge");
+
+  const finished = parse([u("go"), toolUse("Bash"), toolResult(), done].join("\n"), NOW, NOW);
+  assert.equal(finished.status, "idle");
+  assert.equal(finished.unseen, true);
+
+  const asking = parse([u("go"), toolUse("AskUserQuestion", "q1")].join("\n"), NOW, NOW);
+  assert.equal(asking.status, "waiting");
+
+  const answered = parse([u("go"), toolUse("AskUserQuestion", "q1"), toolResult("q1"), toolUse("PowerShell", "t2")].join("\n"), NOW, NOW);
+  assert.equal(answered.status, "running");
+  assert.equal(answered.tool, "Bash");
+
+  const abandoned = parse([u("go"), toolUse("Read")].join("\n"), NOW - 20 * 60_000, NOW);
+  assert.equal(abandoned.status, "idle");
+
+  assert.equal(parse(line({ type: "user", entrypoint: "sdk-cli", message: { content: "x" } }), NOW, NOW), null);
+});
