@@ -31,7 +31,7 @@ node deck.mjs --port COM5      # if auto-detect misses it
 | working + pose | last entry is your prompt, a tool call or a tool result; pose is the tool |
 | needs you (orange) | an AskUserQuestion with no answer yet |
 | done, unread (striped) | Claude finished its reply in the last 30 min |
-| idle | finished longer ago, or a turn with no write for 10 min |
+| idle | finished longer ago, or a turn with no write for 10 min. Chats untouched for 24h drop off |
 | hat | brand at the front of the tab name: Acme, Globex, WM, OS, Personal |
 
 The board's buttons (answer, focus, interrupt) get "not on Windows yet": scope is

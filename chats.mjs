@@ -11,7 +11,7 @@ import path from "node:path";
 import os from "node:os";
 
 const PROJECTS = path.join(os.homedir(), ".claude", "projects");
-const ACTIVE_MS = 2 * 3600_000;   // a chat untouched for 2h leaves the screen
+const ACTIVE_MS = 24 * 3600_000;  // a chat untouched for a day leaves the screen (transcripts cannot tell an open tab from a closed one)
 const STALE_MS = 10 * 60_000;     // "running" with no write for 10 min was abandoned mid-turn
 const UNSEEN_MS = 30 * 60_000;    // a finished reply stays "hungry" this long
 const TAIL = 300_000;
