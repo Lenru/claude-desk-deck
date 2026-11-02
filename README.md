@@ -36,3 +36,8 @@ node deck.mjs --port COM5      # if auto-detect misses it
 
 The board's buttons (answer, focus, interrupt) get "not on Windows yet": scope is
 view-only until permission hooks are wired.
+
+## Starts by itself
+
+A logon task, `DeskDeck`, runs `start.vbs` (the bridge, no window, output in `deck.out`).
+Remove it with `Unregister-ScheduledTask DeskDeck -Confirm:$false`.
