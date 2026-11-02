@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { crc16, pack, reader, cobsEncode, cobsDecode } from "./frame.mjs";
 import { session, clip } from "./deck.mjs";
-import { parse } from "./chats.mjs";
+import { parse, addLines, newTally, costOf } from "./chats.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
@@ -132,4 +132,27 @@ test("chat state is read from how the transcript ends", () => {
 
   assert.equal(parse(line({ type: "user", entrypoint: "sdk-cli", message: { content: "x" } }), NOW, NOW), null);
   assert.equal(parse([u("grade this"), toolUse("Read")].join("\n"), NOW, NOW), null); // untitled = a scripted run
+});
+
+test("card numbers: each message counted once, real prompts are turns, cost from list prices", () => {
+  const msg = (id, extra = {}) => line({ type: "assistant", message: { id, model: "claude-opus-5-5",
+    usage: { input_tokens: 100, output_tokens: 1000, cache_read_input_tokens: 10_000, cache_creation_input_tokens: 0 }, content: [], ...extra } });
+  const t = addLines(newTally(), [titled, line({ type: "x", gitBranch: "main" }), u("go"), msg("m1"), msg("m1"), toolResult(), msg("m2"), u("<command-name>/clear"), u("again")].join("\n"));
+  assert.deepEqual(t.tokens, { input: 200, output: 2000, cacheRead: 20_000, cacheWrite: 0 });
+  assert.equal(t.turns, 2);
+  assert.equal(t.title, "OS · agents deck build");
+  assert.equal(t.branch, "main");
+  // Opus 5.5: $4 in, $20 out, $0.20 cache read per million
+  assert.ok(Math.abs(t.costUsd - (200 * 4 + 2000 * 20 + 20_000 * 0.2) / 1e6) < 1e-12);
+  assert.equal(costOf("<synthetic>", { output_tokens: 5 }), 0);
+});
+
+test("a title older than the tail still counts; questions and tool targets reach the card", () => {
+  assert.equal(parse([u("go"), toolUse("Read")].join("\n"), NOW, NOW, { title: "WM · site" }).title, "WM · site");
+  const ask = line({ type: "assistant", message: { model: "claude-opus-5-5", content: [{ type: "tool_use", id: "q1", name: "AskUserQuestion",
+    input: { questions: [{ header: "Orange test", question: "Is it orange?", options: [{ label: "Yes" }, { label: "No" }] }] } }] } });
+  const q = parse([titled, u("go"), ask].join("\n"), NOW, NOW).question;
+  assert.deepEqual(q, { title: "Orange test", detail: "Is it orange?", options: ["Yes", "No"] });
+  const edit = line({ type: "assistant", message: { model: "claude-opus-5-5", content: [{ type: "tool_use", id: "e1", name: "Edit", input: { file_path: "C:/x/chats.mjs" } }] } });
+  assert.equal(parse([titled, u("go"), edit].join("\n"), NOW, NOW).detail, "chats.mjs");
 });

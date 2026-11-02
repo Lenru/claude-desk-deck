@@ -48,7 +48,7 @@ export function toAgent(c, slot, fields) {
     context: c.context.used ? c.context : undefined,
     unseen: c.unseen,
     hat: c.hat ? { shape: c.hat.shape, color: c.hat.color, automatic: true } : undefined,
-    activity: c.tool ? { tool: clip(c.tool, 24) } : undefined,
+    activity: c.tool ? { tool: clip(c.tool, 24), detail: clip(c.detail, 128) } : undefined,
   });
   if (fields & CARD) Object.assign(a, {
     aiTitle: clip(c.title, 96),
@@ -56,12 +56,21 @@ export function toAgent(c, slot, fields) {
     model: clip(c.model, 40),
     modelLabel: clip(c.modelLabel, 24),
     lastPrompt: clip(c.lastPrompt, 160),
+    branch: clip(c.branch, 48),
+    tokens: c.tokens,
+    turns: c.turns,
+    costUsd: c.costUsd,
     startedAtMs: c.startedAtMs,
     updatedAtMs: c.updatedAtMs,
   });
   if (fields & PROMPT && c.status === "waiting") {
-    // no options = "answer in the terminal", which here means in VS Code
-    a.waiting = { id: clip("q" + c.statusSinceMs, 16), kind: 3, title: "Claude asked you something", context: "answer it in VS Code" };
+    // the real question and its choices; answering from the board isn't wired, so it says where to answer
+    const q = c.question ?? { title: "Claude asked you something", options: [] };
+    a.waiting = {
+      id: clip("q" + c.statusSinceMs, 16), kind: q.options.length ? 2 : 3, // QUESTION, or INPUT when there are no choices
+      title: clip(q.title, 96), detail: clip(q.detail, 512), context: "answer it in VS Code",
+      options: q.options.slice(0, 6).map((label, i) => ({ key: String(i + 1), label: clip(label, 96) })),
+    };
   }
   return a;
 }
