@@ -116,19 +116,20 @@ test("chat state is read from how the transcript ends", () => {
   assert.equal(working.modelLabel, "opus 5.5");
   assert.equal(working.lastPrompt, "build the bridge");
 
-  const finished = parse([u("go"), toolUse("Bash"), toolResult(), done].join("\n"), NOW, NOW);
+  const finished = parse([titled, u("go"), toolUse("Bash"), toolResult(), done].join("\n"), NOW, NOW);
   assert.equal(finished.status, "idle");
   assert.equal(finished.unseen, true);
 
-  const asking = parse([u("go"), toolUse("AskUserQuestion", "q1")].join("\n"), NOW, NOW);
+  const asking = parse([titled, u("go"), toolUse("AskUserQuestion", "q1")].join("\n"), NOW, NOW);
   assert.equal(asking.status, "waiting");
 
-  const answered = parse([u("go"), toolUse("AskUserQuestion", "q1"), toolResult("q1"), toolUse("PowerShell", "t2")].join("\n"), NOW, NOW);
+  const answered = parse([titled, u("go"), toolUse("AskUserQuestion", "q1"), toolResult("q1"), toolUse("PowerShell", "t2")].join("\n"), NOW, NOW);
   assert.equal(answered.status, "running");
   assert.equal(answered.tool, "Bash");
 
-  const abandoned = parse([u("go"), toolUse("Read")].join("\n"), NOW - 20 * 60_000, NOW);
+  const abandoned = parse([titled, u("go"), toolUse("Read")].join("\n"), NOW - 20 * 60_000, NOW);
   assert.equal(abandoned.status, "idle");
 
   assert.equal(parse(line({ type: "user", entrypoint: "sdk-cli", message: { content: "x" } }), NOW, NOW), null);
+  assert.equal(parse([u("grade this"), toolUse("Read")].join("\n"), NOW, NOW), null); // untitled = a scripted run
 });

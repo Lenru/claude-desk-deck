@@ -81,6 +81,7 @@ export function parse(text, mtimeMs, now = Date.now()) {
   }
 
   if (entry && entry.startsWith("sdk")) return null; // a headless heartbeat, not a chat
+  if (!title && !aiTitle) return null; // scripted claude runs (grading, drafting) never get a title; real chats do
   if (!sessionId || !state) return null;
 
   const asking = [...open.values()].includes("AskUserQuestion");

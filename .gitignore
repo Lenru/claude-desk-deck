@@ -1,1 +1,5 @@
 node_modules/
+build.log
+deck.out
+deck.err
+flash.log
