@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { newPending, answerPending } from "./prompts.mjs";
+
+const ids = () => { let n = 0; return () => "d" + ++n; };
+const base = { session_id: "abcd1234-x", cwd: "C:/x/acme" };
+const bash = extra => newPending({ ...base, tool_name: "Bash", tool_input: { command: "npm ci" }, ...extra }, ids());
+const sugg = [{ type: "addRules", rules: [], behavior: "allow", destination: "localSettings" }];
+const labels = p => p.prompt.options.map(o => o.key + ":" + o.label);
+
+test("bash permission: title, full command as detail, yes / don't ask again / no", () => {
+  const p = bash({ permission_suggestions: sugg });
+  assert.equal(p.agentId, "abcd1234");
+  assert.deepEqual([p.prompt.kind, p.prompt.title, p.prompt.detail], [1, "run this command?", "npm ci"]);
+  assert.equal(p.prompt.context, "bash · acme");
+  assert.deepEqual(labels(p), ["1:yes", "2:yes, don't ask again", "3:no"]);
+  assert.deepEqual(answerPending(p, "1", ids()).output.hookSpecificOutput.decision, { behavior: "allow" });
+});
+
+test("don't ask again returns the suggestions; no denies; no suggestions means no option 2", () => {
+  const d = (p, k) => answerPending(p, k, ids()).output.hookSpecificOutput.decision;
+  assert.deepEqual(d(bash({ permission_suggestions: sugg }), "2"), { behavior: "allow", updatedPermissions: sugg });
+  assert.deepEqual(d(bash({ permission_suggestions: sugg }), "3"), { behavior: "deny", message: "Denied from the deck" });
+  const p = bash({ permission_suggestions: [] });
+  assert.deepEqual(labels(p), ["1:yes", "2:no"]);
+  assert.equal(d(p, "2").behavior, "deny");
+});
+
+test("tool titles: file tools, mcp, unknown", () => {
+  const t = (tool_name, tool_input) => newPending({ ...base, tool_name, tool_input }, ids()).prompt;
+  assert.equal(t("Write", { file_path: "a.txt" }).title, "create this file?");
+  assert.equal(t("Write", { file_path: "a.txt" }).detail, "a.txt");
+  assert.equal(t("mcp__a__b", {}).title, "use b?");
+  assert.equal(t("Task", { x: 1 }).title, "allow Task?");
+});
+
+test("another hook's reason becomes the detail", () => {
+  assert.ok(bash({ reason: "another chat touched this file" }).prompt.detail.startsWith("another chat touched this file"));
+});
+
+test("detail is clipped UTF-8 safe", () => {
+  const p = newPending({ ...base, tool_name: "Bash", tool_input: { command: "é".repeat(2000) } }, ids());
+  assert.ok(Buffer.byteLength(p.prompt.detail) <= 511);
+  assert.ok(p.prompt.detail.endsWith("…"));
+});
+
+test("two questions walked one by one, pick-any ticks then done", () => {
+  const n = ids();
+  const questions = [
+    { question: "Which db?", header: "db", multiSelect: false, options: [{ label: "pg" }, { label: "sqlite" }] },
+    { question: "Which extras?", header: "x", multiSelect: true, options: [{ label: "a" }, { label: "b" }, { label: "c" }] },
+  ];
+  const p = newPending({ ...base, tool_name: "AskUserQuestion", tool_input: { questions } }, n);
+  assert.equal(p.prompt.kind, 2);
+  assert.equal(p.prompt.context, "question 1 of 2");
+  assert.deepEqual(labels(p), ["1:pg", "2:sqlite"]);
+  const id1 = p.prompt.id;
+  assert.deepEqual(answerPending(p, "2", n), { done: false });
+  assert.equal(p.prompt.context, "question 2 of 2");
+  assert.notEqual(p.prompt.id, id1);
+  assert.deepEqual(labels(p), ["1:a", "2:b", "3:c", "4:done"]);
+  assert.deepEqual(answerPending(p, "1", n), { done: false });
+  assert.deepEqual(answerPending(p, "3", n), { done: false });
+  assert.deepEqual(p.prompt.options.filter(o => o.selected).map(o => o.key), ["1", "3"]);
+  const r = answerPending(p, "4", n);
+  assert.equal(r.done, true);
+  assert.deepEqual(r.output.hookSpecificOutput.decision, { behavior: "allow",
+    updatedInput: { questions, answers: { "Which db?": "sqlite", "Which extras?": "a, c" } } });
+});
+
+test("plan: approve allows, keep planning denies", () => {
+  const mk = () => newPending({ ...base, tool_name: "ExitPlanMode", tool_input: { plan: "do it" } }, ids());
+  const p = mk();
+  assert.deepEqual([p.kind, p.prompt.kind, p.prompt.title, p.prompt.detail], ["plan", 1, "approve this plan?", "do it"]);
+  assert.deepEqual(labels(p), ["1:approve", "2:keep planning"]);
+  assert.equal(answerPending(p, "1", ids()).output.hookSpecificOutput.decision.behavior, "allow");
+  assert.equal(answerPending(mk(), "2", ids()).output.hookSpecificOutput.decision.behavior, "deny");
+});
+
+test("unknown key is 404 and changes nothing", () => {
+  const p = bash({});
+  const before = JSON.stringify(p.prompt);
+  assert.deepEqual(answerPending(p, "9", ids()), { error: 404 });
+  assert.equal(JSON.stringify(p.prompt), before);
+});
