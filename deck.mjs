@@ -11,12 +11,13 @@
 // question and plan prompts (hookserver.mjs + prompts.mjs). Its focus /
 // interrupt buttons still get a polite 501.
 
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { pack, reader } from "./frame.mjs";
-import { readChats } from "./chats.mjs";
+import { readChats, tail } from "./chats.mjs";
 import { newPending, answerPending } from "./prompts.mjs";
 import { startHookServer } from "./hookserver.mjs";
 
@@ -112,7 +113,32 @@ export function pendingRegistry({ nextId, refresh }) {
     return 200;
   }
 
-  return { add, answer, list: () => [...live].map(e => e.p) };
+  // answered in VS Code: drop it with no decision; a late board tap gets 409
+  function settle(p) {
+    const e = [...live].find(x => x.p === p);
+    if (!e) return false;
+    live.delete(e); retire(p.prompt.id); e.resolve(null); refresh();
+    return true;
+  }
+
+  return { add, answer, settle, list: () => [...live].map(e => e.p) };
+}
+
+// A click in VS Code never ends the hook, so the transcript is the tell: the
+// tool_use line precedes the hook, and a tool_result for it lands once answered.
+// shortcut: inputs compare by JSON.stringify, which relies on key order; holds
+// because both come from the same parsed object. Upgrade if a mismatch shows up.
+export function answeredElsewhere(text, req) {
+  const want = JSON.stringify(req.tool_input), ids = [], done = new Set();
+  for (const line of text.split("\n")) {
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    if (!Array.isArray(o?.message?.content)) continue;
+    for (const b of o.message.content) {
+      if (b?.type === "tool_use" && b.name === req.tool_name && JSON.stringify(b.input) === want) ids.push(b.id);
+      else if (b?.type === "tool_result") done.add(b.tool_use_id);
+    }
+  }
+  return ids.length > 0 && ids.every(id => done.has(id));
 }
 
 // Overlay hook-held prompts on the chats: each chat's oldest pending makes it
@@ -257,6 +283,15 @@ async function main() {
     console.error("hook server failed, running view-only:", e.message);
   }
 
+  const sweep = () => {
+    for (const p of registry.list()) {
+      try {
+        const f = p.req.transcript_path;
+        if (f && answeredElsewhere(tail(f, fs.statSync(f).size), p.req)) registry.settle(p);
+      } catch { /* unreadable: keep waiting */ }
+    }
+  };
+
   const connect = async () => {
     let portPath = opt("--port");
     if (!portPath) {
@@ -272,7 +307,7 @@ async function main() {
     port.on("open", () => {
       console.log(`connected to ${portPath}`);
       refresh();
-      timers = [setInterval(refresh, 1000), setInterval(s.ping, 5000)];
+      timers = [setInterval(() => { sweep(); refresh(); }, 1000), setInterval(s.ping, 5000)];
     });
     port.on("data", s.feed);
     // a failed open (a flasher has the port) emits error and never close

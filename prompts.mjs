@@ -54,8 +54,9 @@ function build(p, nextId) {
   const { req } = p;
   if (p.kind === "question") return questionPrompt(p, nextId);
   const context = clip(`${req.tool_name.toLowerCase()} · ${path.basename(req.cwd ?? "")}`, 96);
-  if (p.kind === "plan") return { id: nextId(), kind: 1, title: "approve this plan?", detail: clip(req.tool_input.plan ?? "", 512), context,
-    options: [opt("1", "approve", { primary: true }), opt("2", "keep planning")] };
+  // VS Code ignores a hook's allow for ExitPlanMode, so the deck only shows it
+  if (p.kind === "plan") return { id: nextId(), kind: 3, title: "plan ready", detail: clip(req.tool_input.plan ?? "", 512),
+    context: clip("approve it in VS Code", 96), options: [] };
   const options = [opt("1", "yes", { primary: true })];
   const always = req.permission_suggestions?.length ? alwaysLabel(req.permission_suggestions) : null;
   if (always) options.push(opt("2", always));
@@ -76,7 +77,6 @@ export function answerPending(p, key, nextId) {
   if (p.finished || !chosen) return { error: 404 };
   const last = String(p.prompt.options.length); // no / done / keep planning sits last; decide by key, never by label
   const finish = decision => { p.finished = true; return { done: true, output: decide(decision) }; };
-  if (p.kind === "plan") return finish(key === "1" ? { behavior: "allow" } : deny);
   if (p.kind === "permission") {
     if (key === "1") return finish({ behavior: "allow" });
     if (key === last) return finish(deny);

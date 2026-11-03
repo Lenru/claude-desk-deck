@@ -101,7 +101,7 @@ const detailOf = i => {
 const cache = new Map(); // file -> { mtimeMs, size, chat }
 const coldUntil = new Map(); // file -> when to look again; stat-ing ~3k old transcripts every second cost ~400 ms
 
-function tail(file, size) {
+export function tail(file, size) {
   const start = Math.max(0, size - TAIL);
   const fd = fs.openSync(file, "r");
   try {

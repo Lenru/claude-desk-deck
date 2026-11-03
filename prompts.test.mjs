@@ -70,13 +70,11 @@ test("two questions walked one by one, pick-any ticks then done", () => {
     updatedInput: { questions, answers: { "Which db?": "sqlite", "Which extras?": "a, c" } } });
 });
 
-test("plan: approve allows, keep planning denies", () => {
-  const mk = () => newPending({ ...base, tool_name: "ExitPlanMode", tool_input: { plan: "do it" } }, ids());
-  const p = mk();
-  assert.deepEqual([p.kind, p.prompt.kind, p.prompt.title, p.prompt.detail], ["plan", 1, "approve this plan?", "do it"]);
-  assert.deepEqual(labels(p), ["1:approve", "2:keep planning"]);
-  assert.equal(answerPending(p, "1", ids()).output.hookSpecificOutput.decision.behavior, "allow");
-  assert.equal(answerPending(mk(), "2", ids()).output.hookSpecificOutput.decision.behavior, "deny");
+test("plan: info only, no options, never allows", () => {
+  const p = newPending({ ...base, tool_name: "ExitPlanMode", tool_input: { plan: "do it" } }, ids());
+  assert.deepEqual([p.kind, p.prompt.kind, p.prompt.title, p.prompt.detail, p.prompt.context], ["plan", 3, "plan ready", "do it", "approve it in VS Code"]);
+  assert.deepEqual(p.prompt.options, []);
+  for (const k of ["1", "2", "0"]) assert.deepEqual(answerPending(p, k, ids()), { error: 404 });
 });
 
 test("a finished pending answers 404, never a second allow", () => {

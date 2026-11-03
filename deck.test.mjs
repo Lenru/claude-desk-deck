@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { crc16, pack, reader, cobsEncode, cobsDecode } from "./frame.mjs";
-import { session, clip, withPending, pendingRegistry } from "./deck.mjs";
+import { session, clip, withPending, pendingRegistry, answeredElsewhere } from "./deck.mjs";
 import { parse, addLines, newTally, costOf } from "./chats.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -267,4 +267,30 @@ test("a title older than the tail still counts; questions and tool targets reach
   assert.deepEqual(q, { title: "Orange test", detail: "Is it orange?", options: ["Yes", "No"] });
   const edit = line({ type: "assistant", message: { model: "claude-opus-5-5", content: [{ type: "tool_use", id: "e1", name: "Edit", input: { file_path: "C:/x/chats.mjs" } }] } });
   assert.equal(parse([titled, u("go"), edit].join("\n"), NOW, NOW).detail, "chats.mjs");
+});
+
+const use = (id, command) => JSON.stringify({ message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+const res = id => JSON.stringify({ message: { content: [{ type: "tool_result", tool_use_id: id }] } });
+const rq = { tool_name: "Bash", tool_input: { command: "ls" } };
+
+test("answeredElsewhere: needs a matching tool_use and a result for every match", () => {
+  assert.equal(answeredElsewhere(use("a", "ls"), rq), false);
+  assert.equal(answeredElsewhere([use("a", "ls"), res("a")].join("\n"), rq), true);
+  assert.equal(answeredElsewhere(res("a"), rq), false);
+  assert.equal(answeredElsewhere([use("a", "ls"), res("a"), use("b", "ls")].join("\n"), rq), false);
+  assert.equal(answeredElsewhere([use("a", "pwd"), res("a")].join("\n"), rq), false);
+  assert.equal(answeredElsewhere(["half a li\"ne", use("a", "ls"), res("a")].join("\n"), rq), true);
+});
+
+test("registry: settle resolves null, refreshes, retires the id, leaves others", async () => {
+  const { r, refreshes } = registry(), ac = new AbortController();
+  const a = r.add(perm("aaaa1111"), ac.signal), b = r.add(perm("bbbb2222"), ac.signal);
+  const [pa, pb] = r.list(), before = refreshes();
+  assert.equal(r.settle(pa), true);
+  assert.equal(await a, null);
+  assert.equal(refreshes(), before + 1);
+  assert.equal(r.answer("aaaa1111", pa.prompt.id, "1"), 409);
+  assert.equal(await settled(b), "pending");
+  assert.deepEqual(r.list(), [pb]);
+  assert.equal(r.settle(pa), false);
 });
