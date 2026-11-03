@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { startHookServer } from "./hookserver.mjs";
+import { runHook } from "./deck-hook.mjs";
+
+const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "deckhook-")), "sub", "hook.json");
+const stdin = JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls" } });
+const allow = { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+test("sdk entrypoint prints nothing and never calls the bridge", async () => {
+  const file = tmp(); let calls = 0;
+  const s = await startHookServer({ isReady: () => true, onPrompt: async () => (calls++, allow), file });
+  assert.equal(await runHook({ stdin, env: { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, file }), "");
+  assert.equal(calls, 0);
+  await s.close();
+});
+
+test("no hook.json prints nothing", async () => {
+  assert.equal(await runHook({ stdin, env: {}, file: tmp() }), "");
+});
+
+test("bridge up but no board: prints nothing fast", async () => {
+  const file = tmp(); let calls = 0;
+  const s = await startHookServer({ isReady: () => false, onPrompt: async () => (calls++, allow), file });
+  const t = Date.now();
+  assert.equal(await runHook({ stdin, env: {}, file }), "");
+  assert.ok(Date.now() - t < 500);
+  assert.equal(calls, 0);
+  await s.close();
+});
+
+test("board answers: hook prints the decision", async () => {
+  const file = tmp(); let got;
+  const s = await startHookServer({ isReady: () => true, onPrompt: async b => (got = b, allow), file });
+  assert.equal(await runHook({ stdin, env: {}, file }), JSON.stringify(allow));
+  assert.equal(got.tool_name, "Bash");
+  await s.close();
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("null decision prints nothing", async () => {
+  const file = tmp();
+  const s = await startHookServer({ isReady: () => true, onPrompt: async () => null, file });
+  assert.equal(await runHook({ stdin, env: {}, file }), "");
+  await s.close();
+});
+
+test("wrong secret is 403", async () => {
+  const file = tmp();
+  const s = await startHookServer({ isReady: () => true, onPrompt: async () => allow, file });
+  const url = `http://127.0.0.1:${s.port}`;
+  assert.equal((await fetch(url + "/ready")).status, 403);
+  assert.equal((await fetch(url + "/ready", { headers: { "x-deck-secret": "nope" } })).status, 403);
+  assert.equal((await fetch(url + "/prompt", { method: "POST", body: "{}", headers: { "x-deck-secret": "nope" } })).status, 403);
+  await s.close();
+});
+
+test("bridge closes mid-wait: hook prints nothing", async () => {
+  const file = tmp();
+  const s = await startHookServer({ isReady: () => true, onPrompt: () => new Promise(() => {}), file });
+  const p = runHook({ stdin, env: {}, file });
+  await sleep(100);
+  await s.close();
+  assert.equal(await p, "");
+});
+
+test("hook gives up: onPrompt sees the abort", async () => {
+  const file = tmp(); let signal;
+  const s = await startHookServer({ isReady: () => true, onPrompt: (b, sig) => (signal = sig, new Promise(() => {})), file });
+  const { secret } = JSON.parse(fs.readFileSync(file, "utf8"));
+  const ac = new AbortController();
+  const req = fetch(`http://127.0.0.1:${s.port}/prompt`, { method: "POST", body: "{}", headers: { "x-deck-secret": secret }, signal: ac.signal }).catch(() => {});
+  await sleep(100);
+  assert.equal(signal.aborted, false);
+  ac.abort(); await req; await sleep(100);
+  assert.equal(signal.aborted, true);
+  await s.close();
+});

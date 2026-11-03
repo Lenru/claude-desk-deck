@@ -1,0 +1,41 @@
+// Localhost server the PermissionRequest hook talks to. Writes {port, secret} to a file only the hook reads.
+import http from "node:http";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const send = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
+
+export async function startHookServer({ isReady, onPrompt, file = path.join(os.homedir(), ".desk-deck", "hook.json") }) {
+  const secret = crypto.randomBytes(32).toString("hex");
+  const server = http.createServer(async (req, res) => {
+    if (req.headers["x-deck-secret"] !== secret) return send(res, 403, { error: "forbidden" });
+    try {
+      if (req.method === "GET" && req.url === "/ready") return send(res, 200, { ready: !!isReady() });
+      if (req.method === "POST" && req.url === "/prompt") {
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const ac = new AbortController();
+        res.on("close", () => { if (!res.writableFinished) ac.abort(); }); // client hung up before a reply
+        const output = await onPrompt(body, ac.signal);
+        if (!res.destroyed) send(res, 200, { output: output ?? null });
+        return;
+      }
+      send(res, 404, { error: "not found" });
+    } catch { if (!res.headersSent) send(res, 500, { error: "failed" }); else res.destroy(); }
+  });
+  await new Promise((ok, no) => { server.once("error", no); server.listen(0, "127.0.0.1", ok); });
+  const { port } = server.address();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ port, secret }));
+  return {
+    port,
+    close: () => new Promise(ok => {
+      fs.rmSync(file, { force: true });
+      server.close(() => ok());
+      server.closeAllConnections(); // ends in-flight /prompt waits
+    }),
+  };
+}
