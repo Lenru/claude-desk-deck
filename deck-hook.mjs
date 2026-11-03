@@ -29,7 +29,7 @@ const call = (port, secret, method, route, body, timeout) => new Promise((ok, no
 
 export async function runHook({ stdin, env, file }) {
   try {
-    if ((env.CLAUDE_CODE_ENTRYPOINT || "").startsWith("sdk")) return "";
+    if (env.CLAUDE_CODE_ENTRYPOINT !== "claude-vscode") return ""; // the only host tested live
     const { port, secret } = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!(await call(port, secret, "GET", "/ready", undefined, 300)).ready) return "";
     const { output } = await call(port, secret, "POST", "/prompt", JSON.stringify(JSON.parse(stdin))); // no timeout: Claude Code's hook timeout ends us
@@ -85,6 +85,7 @@ async function main() {
   let out = "";
   try {
     let stdin = "";
+    process.stdin.setEncoding("utf8");
     for await (const c of process.stdin) stdin += c;
     out = await runHook({ stdin, env: process.env, file: path.join(os.homedir(), ".desk-deck", "hook.json") });
   } catch {}

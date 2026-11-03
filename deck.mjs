@@ -68,13 +68,12 @@ export function toAgent(c, slot, fields) {
     updatedAtMs: c.updatedAtMs,
   });
   if (fields & PROMPT && c.status === "waiting") {
-    // a hook-held prompt the board can answer, else the transcript's question (view only)
-    const q = c.question ?? { title: "Claude asked you something", options: [] };
+    // a hook-held prompt the board can answer, else the transcript's question (view only: INPUT, no options, since a tap would 404)
+    const q = c.question ?? { title: "Claude asked you something" };
     if (c.prompt) a.waiting = c.prompt;
     else a.waiting = {
-      id: clip("q" + c.statusSinceMs, 16), kind: q.options.length ? 2 : 3, // QUESTION, or INPUT when there are no choices
-      title: clip(q.title, 96), detail: clip(q.detail, 512), context: "answer it in VS Code",
-      options: q.options.slice(0, 6).map((label, i) => ({ key: String(i + 1), label: clip(label, 96) })),
+      id: clip("q" + c.statusSinceMs, 16), kind: 3,
+      title: clip(q.title, 96), detail: clip(q.detail, 512), context: "answer it in VS Code", options: [],
     };
   }
   return a;
@@ -157,8 +156,9 @@ export function withPending(chats, pendings) {
       tool: "", detail: "", model: "", modelLabel: "", lastPrompt: "", branch: "", tokens: undefined, turns: 0, costUsd: 0,
       startedAtMs: p.since, updatedAtMs: p.since, context: { used: 0, window: 200000 } });
   }
-  const waiting = out.filter(c => c.prompt).sort((a, b) => a.statusSinceMs - b.statusSinceMs);
-  return [...waiting, ...out.filter(c => !c.prompt)];
+  const w = c => c.status === "waiting";
+  const waiting = out.filter(w).sort((a, b) => a.statusSinceMs - b.statusSinceMs);
+  return [...waiting, ...out.filter(c => !w(c))];
 }
 
 // One conversation with one board. write(bytes) sends to it.
@@ -207,7 +207,9 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       if (sub) snapshot();
       result(seq, 204);
     } else if (f.answer) {
-      result(seq, onAnswer(f.answer.agentId, f.answer.promptId, f.answer.key));
+      let code;
+      try { code = onAnswer(f.answer.agentId, f.answer.promptId, f.answer.key); } catch { code = 500; }
+      result(seq, code);
     } else if (f.listHats) {
       send({ seq, hatList: {} });
     } else if (f.listAccounts) {

@@ -11,12 +11,22 @@ import { runHook, installHook, uninstallHook } from "./deck-hook.mjs";
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "deckhook-")), "sub", "hook.json");
 const stdin = JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls" } });
 const allow = { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+const VS = { CLAUDE_CODE_ENTRYPOINT: "claude-vscode" };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 test("sdk entrypoint prints nothing and never calls the bridge", async () => {
   const file = tmp(); let calls = 0;
   const s = await startHookServer({ isReady: () => true, onPrompt: async () => (calls++, allow), file });
   assert.equal(await runHook({ stdin, env: { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }, file }), "");
+  assert.equal(calls, 0);
+  await s.close();
+});
+
+test("cli entrypoint prints nothing and never calls the bridge", async () => {
+  const file = tmp(); let calls = 0;
+  const s = await startHookServer({ isReady: () => true, onPrompt: async () => (calls++, allow), file });
+  assert.equal(await runHook({ stdin, env: { CLAUDE_CODE_ENTRYPOINT: "cli" }, file }), "");
+  assert.equal(await runHook({ stdin, env: {}, file }), "");
   assert.equal(calls, 0);
   await s.close();
 });
@@ -29,7 +39,7 @@ test("bridge up but no board: prints nothing fast", async () => {
   const file = tmp(); let calls = 0;
   const s = await startHookServer({ isReady: () => false, onPrompt: async () => (calls++, allow), file });
   const t = Date.now();
-  assert.equal(await runHook({ stdin, env: {}, file }), "");
+  assert.equal(await runHook({ stdin, env: VS, file }), "");
   assert.ok(Date.now() - t < 500);
   assert.equal(calls, 0);
   await s.close();
@@ -38,7 +48,7 @@ test("bridge up but no board: prints nothing fast", async () => {
 test("board answers: hook prints the decision", async () => {
   const file = tmp(); let got;
   const s = await startHookServer({ isReady: () => true, onPrompt: async b => (got = b, allow), file });
-  assert.equal(await runHook({ stdin, env: {}, file }), JSON.stringify(allow));
+  assert.equal(await runHook({ stdin, env: VS, file }), JSON.stringify(allow));
   assert.equal(got.tool_name, "Bash");
   await s.close();
   assert.equal(fs.existsSync(file), false);
@@ -47,7 +57,7 @@ test("board answers: hook prints the decision", async () => {
 test("null decision prints nothing", async () => {
   const file = tmp();
   const s = await startHookServer({ isReady: () => true, onPrompt: async () => null, file });
-  assert.equal(await runHook({ stdin, env: {}, file }), "");
+  assert.equal(await runHook({ stdin, env: VS, file }), "");
   await s.close();
 });
 
@@ -64,7 +74,7 @@ test("wrong or missing auth is 403", async () => {
 test("bridge closes mid-wait: hook prints nothing", async () => {
   const file = tmp();
   const s = await startHookServer({ isReady: () => true, onPrompt: () => new Promise(() => {}), file });
-  const p = runHook({ stdin, env: {}, file });
+  const p = runHook({ stdin, env: VS, file });
   await sleep(100);
   await s.close();
   assert.equal(await p, "");
@@ -94,14 +104,14 @@ async function fake(handler) {
 
 test("200 with a malformed body prints nothing", async () => {
   const f = await fake((req, res) => { res.setHeader("x-deck-proof", crypto.createHmac("sha256", "s").update("server:" + req.headers["x-deck-nonce"]).digest("hex")); res.end("not json"); });
-  assert.equal(await runHook({ stdin, env: {}, file: f.file }), "");
+  assert.equal(await runHook({ stdin, env: VS, file: f.file }), "");
   f.close();
 });
 
 test("impostor server without a valid proof prints nothing", async () => {
   const seen = [];
   const f = await fake((req, res) => { seen.push(JSON.stringify(req.headers)); res.end(JSON.stringify(req.url === "/ready" ? { ready: true } : { output: allow })); });
-  assert.equal(await runHook({ stdin, env: {}, file: f.file }), "");
+  assert.equal(await runHook({ stdin, env: VS, file: f.file }), "");
   assert.ok(seen.length > 0);
   assert.ok(seen.every(h => !h.includes('"s"') && !/:"s"/.test(h)), "secret leaked");
   f.close();

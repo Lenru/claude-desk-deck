@@ -294,3 +294,30 @@ test("registry: settle resolves null, refreshes, retires the id, leaves others",
   assert.deepEqual(r.list(), [pb]);
   assert.equal(r.settle(pa), false);
 });
+
+test("transcript-only question is view-only: INPUT with no options", () => {
+  const b = fakeBoard();
+  b.s.update([chat({ status: "waiting", question: { title: "Pick", detail: "d", options: ["x", "y"] } })]);
+  b.say({ seq: 1, hello: hello.hello });
+  b.say({ seq: 2, subscribe: { slotCount: 0, fields: 1 | 2 | 4 | 8 } });
+  const w = b.frames.find(f => f.agentChanged).agentChanged.agent.waiting;
+  assert.equal(w.kind, 3);
+  assert.deepEqual(w.options ?? [], []);
+  assert.equal(w.title, "Pick");
+});
+
+test("a transcript-only waiting chat sorts above an idle chat", () => {
+  const idle = chat({ id: "aaaa1111", status: "idle" }), ask = chat({ id: "bbbb2222", status: "waiting", statusSinceMs: 5 });
+  assert.deepEqual(withPending([idle, ask], []).map(c => c.id), ["bbbb2222", "aaaa1111"]);
+});
+
+test("onAnswer that throws gives result 500 and the session keeps working", () => {
+  const frames = [];
+  const s = session(bytes => reader(pb => frames.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes), { onAnswer: () => { throw new Error("boom"); } });
+  const say = obj => s.feed(pack(Frame.encode(Frame.fromObject(obj)).finish()));
+  say(hello); frames.length = 0;
+  say({ seq: 3, answer: { agentId: "abcd1234", promptId: "p", key: "1" } });
+  say({ seq: 4, ping: { timeMs: 1 } });
+  assert.equal(frames[0].result.code, 500);
+  assert.equal(frames[1].pong.timeMs, 1);
+});
