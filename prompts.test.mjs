@@ -108,7 +108,23 @@ test("always label: rules by content or tool name, setMode, several joined", () 
   const label = s => newPending({ ...base, tool_name: "Bash", tool_input: { command: "x" }, permission_suggestions: s }, ids()).prompt.options[1].label;
   assert.equal(label([{ type: "addRules", rules: [{ toolName: "WebFetch" }] }]), "yes, always: WebFetch");
   assert.equal(label([{ type: "setMode", mode: "acceptEdits" }]), "yes, and switch to acceptEdits");
-  assert.equal(label([{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "a:*" }] }, { type: "setMode", mode: "plan" }]), "yes, always: a:*, and switch to plan");
+  assert.equal(label([{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "a:*" }] }, { type: "setMode", mode: "plan" }]), "yes, and switch to plan, always: a:*");
+});
+
+test("an always label that would be clipped or hide a suggestion is not offered", () => {
+  const opts = s => newPending({ ...base, tool_name: "Bash", tool_input: { command: "x" }, permission_suggestions: s }, ids()).prompt.options.map(o => o.key + ":" + o.label);
+  const long = [{ type: "addRules", behavior: "allow", rules: Array.from({ length: 6 }, (_, i) => ({ toolName: "Bash", ruleContent: "some-long-command-" + i + ":*" })) }];
+  assert.deepEqual(opts(long), ["1:yes", "2:no"]);
+  assert.deepEqual(opts([{ type: "addDirectories", directories: ["/x"] }]), ["1:yes", "2:no"]);
+  assert.deepEqual(opts([{ type: "addRules", rules: [] }]), ["1:yes", "2:no"]);
+  assert.deepEqual(opts([{ type: "addRules", rules: [{ toolName: "Bash" }] }, { type: "removeRules", rules: [{ toolName: "X" }] }]), ["1:yes", "2:no"]);
+});
+
+test("a long command keeps head, tail and the full reason", () => {
+  const reason = "another chat touched this file";
+  const d = bash({ tool_input: { command: "START" + "x".repeat(3000) + "TAILMARK" }, reason }).prompt.detail;
+  assert.ok(d.startsWith("START") && d.includes("TAILMARK") && d.endsWith(reason));
+  assert.ok(Buffer.byteLength(d) <= 511);
 });
 
 test("an answer labelled done does not end a walk by label", () => {

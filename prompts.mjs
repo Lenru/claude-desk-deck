@@ -22,20 +22,23 @@ function permissionTitle(tool) {
 function permissionDetail(req) {
   const i = req.tool_input ?? {};
   const body = String(i.command ?? i.file_path ?? i.notebook_path ?? i.url ?? i.query ?? JSON.stringify(i));
-  if (bytes(body) > DETAIL) {
-    const half = (DETAIL - bytes("\n…\n")) >> 1;
-    return take(body, half) + "\n…\n" + [...take([...body].reverse(), half)].reverse().join("");
-  }
-  const room = DETAIL - bytes(body) - 1;
-  return req.reason && room >= 4 ? `${body}\n${clip(req.reason, room + 1)}` : body;
+  // the other hook's reason is a warning: reserve it first (max 120 bytes), the command gets the rest
+  const reason = req.reason ? "\n" + clip(req.reason, 121) : "";
+  const room = DETAIL - bytes(reason);
+  if (bytes(body) <= room) return body + reason;
+  const half = (room - bytes("\n…\n")) >> 1;
+  return take(body, half) + "\n…\n" + [...take([...body].reverse(), half)].reverse().join("") + reason;
 }
 
-// names what "always" saves, so the tap is informed
+// names what "always" saves, so the tap is informed; null when it cannot be shown whole (shown must equal saved)
 function alwaysLabel(sugg) {
-  const rules = sugg.filter(s => s.type === "addRules").flatMap(s => (s.rules ?? []).map(r => r.ruleContent || r.toolName));
-  const modes = sugg.filter(s => s.type === "setMode").map(s => s.mode);
-  const parts = [rules.length && "always: " + rules.join(", "), ...modes.map(m => "and switch to " + m)].filter(Boolean);
-  return "yes, " + (parts.join(", ") || "always");
+  const named = s => s.type === "setMode" ? !!s.mode
+    : s.type === "addRules" && (!s.behavior || s.behavior === "allow") && s.rules?.length > 0 && s.rules.every(r => r.ruleContent || r.toolName);
+  if (!sugg.every(named)) return null;
+  const modes = sugg.filter(s => s.type === "setMode").map(s => "and switch to " + s.mode);
+  const rules = sugg.filter(s => s.type === "addRules").flatMap(s => s.rules.map(r => r.ruleContent || r.toolName));
+  const label = "yes, " + [...modes, rules.length && "always: " + rules.join(", ")].filter(Boolean).join(", ");
+  return bytes(label) > 95 ? null : label; // opt() clips at 95 bytes
 }
 
 // shortcut: a question with more than 5 options keeps the first 5 (the board fits 6 rows), upgrade if that bites
@@ -54,7 +57,8 @@ function build(p, nextId) {
   if (p.kind === "plan") return { id: nextId(), kind: 1, title: "approve this plan?", detail: clip(req.tool_input.plan ?? "", 512), context,
     options: [opt("1", "approve", { primary: true }), opt("2", "keep planning")] };
   const options = [opt("1", "yes", { primary: true })];
-  if (req.permission_suggestions?.length) options.push(opt("2", alwaysLabel(req.permission_suggestions)));
+  const always = req.permission_suggestions?.length ? alwaysLabel(req.permission_suggestions) : null;
+  if (always) options.push(opt("2", always));
   options.push(opt(String(options.length + 1), "no"));
   return { id: nextId(), kind: 1, title: clip(permissionTitle(req.tool_name), 96), detail: clip(permissionDetail(req), 512), context, options };
 }
