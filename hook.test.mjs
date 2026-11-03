@@ -51,13 +51,13 @@ test("null decision prints nothing", async () => {
   await s.close();
 });
 
-test("wrong secret is 403", async () => {
+test("wrong or missing auth is 403", async () => {
   const file = tmp();
   const s = await startHookServer({ isReady: () => true, onPrompt: async () => allow, file });
   const url = `http://127.0.0.1:${s.port}`;
   assert.equal((await fetch(url + "/ready")).status, 403);
-  assert.equal((await fetch(url + "/ready", { headers: { "x-deck-secret": "nope" } })).status, 403);
-  assert.equal((await fetch(url + "/prompt", { method: "POST", body: "{}", headers: { "x-deck-secret": "nope" } })).status, 403);
+  assert.equal((await fetch(url + "/ready", { headers: { "x-deck-nonce": "ab", "x-deck-auth": "nope" } })).status, 403);
+  assert.equal((await fetch(url + "/prompt", { method: "POST", body: "{}", headers: { "x-deck-nonce": "ab", "x-deck-auth": "nope" } })).status, 403);
   await s.close();
 });
 
@@ -75,7 +75,7 @@ test("hook gives up: onPrompt sees the abort", async () => {
   const s = await startHookServer({ isReady: () => true, onPrompt: (b, sig) => (signal = sig, new Promise(() => {})), file });
   const { secret } = JSON.parse(fs.readFileSync(file, "utf8"));
   const ac = new AbortController();
-  const req = fetch(`http://127.0.0.1:${s.port}/prompt`, { method: "POST", body: "{}", headers: { "x-deck-secret": secret }, signal: ac.signal }).catch(() => {});
+  const req = fetch(`http://127.0.0.1:${s.port}/prompt`, { method: "POST", body: "{}", headers: { "x-deck-nonce": "ab", "x-deck-auth": crypto.createHmac("sha256", secret).update("client:ab").digest("hex") }, signal: ac.signal }).catch(() => {});
   await sleep(100);
   assert.equal(signal.aborted, false);
   ac.abort(); await req; await sleep(100);
@@ -93,13 +93,16 @@ async function fake(handler) {
 }
 
 test("200 with a malformed body prints nothing", async () => {
-  const f = await fake((req, res) => { res.setHeader("x-deck-proof", crypto.createHmac("sha256", "s").update(req.headers["x-deck-nonce"]).digest("hex")); res.end("not json"); });
+  const f = await fake((req, res) => { res.setHeader("x-deck-proof", crypto.createHmac("sha256", "s").update("server:" + req.headers["x-deck-nonce"]).digest("hex")); res.end("not json"); });
   assert.equal(await runHook({ stdin, env: {}, file: f.file }), "");
   f.close();
 });
 
 test("impostor server without a valid proof prints nothing", async () => {
-  const f = await fake((req, res) => res.end(JSON.stringify(req.url === "/ready" ? { ready: true } : { output: allow })));
+  const seen = [];
+  const f = await fake((req, res) => { seen.push(JSON.stringify(req.headers)); res.end(JSON.stringify(req.url === "/ready" ? { ready: true } : { output: allow })); });
   assert.equal(await runHook({ stdin, env: {}, file: f.file }), "");
+  assert.ok(seen.length > 0);
+  assert.ok(seen.every(h => !h.includes('"s"') && !/:"s"/.test(h)), "secret leaked");
   f.close();
 });

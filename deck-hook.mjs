@@ -6,16 +6,16 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-const proofOf = (secret, nonce) => crypto.createHmac("sha256", secret).update(nonce).digest("hex");
+const mac = (secret, who, nonce) => crypto.createHmac("sha256", secret).update(who + ":" + nonce).digest("hex"); // the secret itself never goes on the wire
 
 const call = (port, secret, method, route, body, timeout) => new Promise((ok, no) => {
   const nonce = crypto.randomBytes(16).toString("hex");
-  const req = http.request({ host: "127.0.0.1", port, path: route, method, headers: { "x-deck-secret": secret, "x-deck-nonce": nonce, "content-type": "application/json" }, timeout }, res => {
+  const req = http.request({ host: "127.0.0.1", port, path: route, method, headers: { "x-deck-nonce": nonce, "x-deck-auth": mac(secret, "client", nonce), "content-type": "application/json" }, timeout }, res => {
     const chunks = [];
     res.on("data", c => chunks.push(c));
     res.on("end", () => {
       try {
-        const got = Buffer.from(String(res.headers["x-deck-proof"] ?? "")), want = Buffer.from(proofOf(secret, nonce));
+        const got = Buffer.from(String(res.headers["x-deck-proof"] ?? "")), want = Buffer.from(mac(secret, "server", nonce));
         if (res.statusCode !== 200 || got.length !== want.length || !crypto.timingSafeEqual(got, want)) throw new Error("rejected");
         ok(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       } catch (e) { no(e); }
