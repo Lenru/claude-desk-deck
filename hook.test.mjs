@@ -6,7 +6,7 @@ import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
 import { startHookServer } from "./hookserver.mjs";
-import { runHook } from "./deck-hook.mjs";
+import { runHook, installHook, uninstallHook } from "./deck-hook.mjs";
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "deckhook-")), "sub", "hook.json");
 const stdin = JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls" } });
@@ -105,4 +105,75 @@ test("impostor server without a valid proof prints nothing", async () => {
   assert.ok(seen.length > 0);
   assert.ok(seen.every(h => !h.includes('"s"') && !/:"s"/.test(h)), "secret leaked");
   f.close();
+});
+
+// install / uninstall
+const other = { matcher: "Bash", hooks: [{ type: "command", command: "echo hi" }] };
+const mkSettings = obj => { const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "deckset-")), "settings.json"); fs.writeFileSync(p, obj === undefined ? "" : typeof obj === "string" ? obj : JSON.stringify(obj, null, 2)); return p; };
+const baks = p => fs.readdirSync(path.dirname(p)).filter(f => f.startsWith("settings.json.bak-"));
+const read = p => JSON.parse(fs.readFileSync(p, "utf8"));
+const base = () => ({ model: "x", unknownField: { a: 1 }, hooks: { Stop: [{ hooks: [{ type: "command", command: "stop.sh" }] }], PermissionRequest: [other] } });
+
+test("install merges, is idempotent, backs up once", () => {
+  const p = mkSettings(base());
+  assert.equal(installHook(p, "C:/x/deck-hook.mjs", 600), "added");
+  const got = read(p), want = base();
+  assert.deepEqual(got.hooks.Stop, want.hooks.Stop);
+  assert.deepEqual(got.hooks.PermissionRequest[0], other);
+  assert.deepEqual(got.hooks.PermissionRequest[1], { matcher: "*", hooks: [{ type: "command", command: 'node "C:/x/deck-hook.mjs"', timeout: 600 }] });
+  assert.equal(got.model, "x"); assert.deepEqual(got.unknownField, { a: 1 });
+  assert.equal(baks(p).length, 1);
+  assert.match(baks(p)[0], /\.bak-\d{8}-\d{6}/);
+  const before = fs.readFileSync(p, "utf8");
+  assert.equal(installHook(p, "C:/x/deck-hook.mjs", 600), "already");
+  assert.equal(fs.readFileSync(p, "utf8"), before);
+  assert.equal(baks(p).length, 1);
+  assert.ok(before.endsWith("}\n"));
+  fs.rmSync(path.dirname(p), { recursive: true, force: true });
+});
+
+test("install creates hooks / PermissionRequest when absent", () => {
+  const p = mkSettings({ model: "x" });
+  assert.equal(installHook(p, "C:/x/deck-hook.mjs", 5), "added");
+  assert.equal(read(p).hooks.PermissionRequest.length, 1);
+  fs.rmSync(path.dirname(p), { recursive: true, force: true });
+});
+
+test("uninstall removes only ours, restores original, backs up; absent is a no-op", () => {
+  const p = mkSettings(base());
+  installHook(p, "C:/x/deck-hook.mjs", 600);
+  assert.equal(uninstallHook(p), "removed");
+  assert.deepEqual(read(p), base());
+  assert.ok(baks(p).length >= 1);
+  const before = fs.readFileSync(p, "utf8"), n = baks(p).length;
+  assert.equal(uninstallHook(p), "absent");
+  assert.equal(fs.readFileSync(p, "utf8"), before);
+  assert.equal(baks(p).length, n);
+  fs.rmSync(path.dirname(p), { recursive: true, force: true });
+});
+
+test("uninstall drops empty group and empty PermissionRequest key; keeps sibling hook in a shared group", () => {
+  const p = mkSettings({ hooks: {} });
+  installHook(p, "C:/x/deck-hook.mjs", 1);
+  uninstallHook(p);
+  assert.equal("PermissionRequest" in read(p).hooks, false);
+  const shared = { matcher: "*", hooks: [{ type: "command", command: "mine.sh" }, { type: "command", command: 'node "C:/x/deck-hook.mjs"' }] };
+  const q = mkSettings({ hooks: { PermissionRequest: [shared] } });
+  assert.equal(uninstallHook(q), "removed");
+  assert.deepEqual(read(q).hooks.PermissionRequest, [{ matcher: "*", hooks: [{ type: "command", command: "mine.sh" }] }]);
+  for (const f of [p, q]) fs.rmSync(path.dirname(f), { recursive: true, force: true });
+});
+
+test("missing or invalid settings throw and are never overwritten; same-second backups do not collide", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deckset-"));
+  assert.throws(() => installHook(path.join(dir, "nope.json"), "C:/x/deck-hook.mjs", 1), /settings/i);
+  assert.equal(fs.existsSync(path.join(dir, "nope.json")), false);
+  const bad = mkSettings("{not json");
+  assert.throws(() => installHook(bad, "C:/x/deck-hook.mjs", 1), /valid JSON/i);
+  assert.equal(fs.readFileSync(bad, "utf8"), "{not json");
+  const p = mkSettings({});
+  installHook(p, "C:/x/deck-hook.mjs", 1); uninstallHook(p); installHook(p, "C:/x/deck-hook.mjs", 1); uninstallHook(p);
+  assert.equal(new Set(baks(p)).size, 4);
+  for (const f of [bad, p]) fs.rmSync(path.dirname(f), { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true });
 });
