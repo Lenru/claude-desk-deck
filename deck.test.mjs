@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { crc16, pack, reader, cobsEncode, cobsDecode } from "./frame.mjs";
-import { session, clip, withPending } from "./deck.mjs";
+import { session, clip, withPending, pendingRegistry } from "./deck.mjs";
 import { parse, addLines, newTally, costOf } from "./chats.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -150,6 +150,64 @@ test("replugged board gets the waiting prompt in its snapshot", () => {
   const agent = b.frames.find(f => f.agentChanged).agentChanged.agent;
   assert.equal(agent.waiting.id, "d9");
   assert.equal(agent.waiting.title, "run this command?");
+});
+
+const perm = (sid, tool = "Bash") => ({ session_id: sid + "-rest", tool_name: tool, tool_input: { command: "ls" }, cwd: "C:/x/acme" });
+function registry() {
+  let n = 0, refreshes = 0;
+  const r = pendingRegistry({ nextId: () => "d" + ++n, refresh: () => refreshes++ });
+  return { r, refreshes: () => refreshes };
+}
+const settled = pr => Promise.race([pr.then(v => ({ v })), new Promise(res => setImmediate(() => res("pending")))]);
+
+test("registry: answering the oldest resolves only it; the newer then shows", async () => {
+  const { r } = registry(), ac = new AbortController();
+  const first = r.add(perm("aaaa1111"), ac.signal);
+  await new Promise(x => setTimeout(x, 2));
+  const second = r.add(perm("aaaa1111", "Edit"), ac.signal);
+  const [p1, p2] = r.list();
+  assert.equal(r.answer("aaaa1111", p1.prompt.id, "1"), 200);
+  assert.deepEqual((await first).hookSpecificOutput.decision, { behavior: "allow" });
+  assert.equal(await settled(second), "pending");
+  assert.equal(withPending([], r.list())[0].prompt.id, p2.prompt.id);
+});
+
+test("registry: abort resolves null, refreshes, and a late tap gets 409", async () => {
+  const { r, refreshes } = registry(), ac = new AbortController();
+  const pr = r.add(perm("aaaa1111"), ac.signal);
+  const id = r.list()[0].prompt.id, before = refreshes();
+  ac.abort();
+  assert.equal(await pr, null);
+  assert.equal(refreshes(), before + 1);
+  assert.equal(r.list().length, 0);
+  assert.equal(r.answer("aaaa1111", id, "1"), 409);
+});
+
+test("registry: stale id while a newer pending is live gets 409", async () => {
+  const { r } = registry(), ac = new AbortController();
+  r.add(perm("aaaa1111"), ac.signal);
+  const pr2 = r.add(perm("aaaa1111", "Edit"), ac.signal);
+  assert.equal(r.answer("aaaa1111", "nope", "1"), 409);
+  assert.equal(await settled(pr2), "pending");
+  assert.equal(r.list().length, 2);
+});
+
+test("registry: a question walk answers 200 unresolved, and the old step id is then 409", async () => {
+  const { r, refreshes } = registry(), ac = new AbortController();
+  const q = { session_id: "qqqq1111-rest", tool_name: "AskUserQuestion", cwd: "C:/x", tool_input: { questions: [
+    { question: "A?", header: "A", options: [{ label: "x" }, { label: "y" }] }, { question: "B?", header: "B", options: [{ label: "p" }, { label: "q" }] }] } };
+  const pr = r.add(q, ac.signal);
+  const old = r.list()[0].prompt.id, before = refreshes();
+  assert.equal(r.answer("qqqq1111", old, "1"), 200);
+  assert.equal(refreshes(), before + 1);
+  assert.equal(await settled(pr), "pending");
+  assert.notEqual(r.list()[0].prompt.id, old);
+  assert.equal(r.answer("qqqq1111", old, "1"), 409);
+  assert.equal(r.answer("qqqq1111", r.list()[0].prompt.id, "99"), 404); // unknown key
+});
+
+test("registry: unknown agent gets 404", () => {
+  assert.equal(registry().r.answer("zzzz9999", "d1", "1"), 404);
 });
 
 const line = o => JSON.stringify({ sessionId: "11112222-aaaa", cwd: "C:\\Users\\dev\\Desktop\\my-dashboard", timestamp: "2026-10-24T10:00:00Z", entrypoint: "claude-vscode", ...o });

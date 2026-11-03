@@ -79,7 +79,42 @@ export function toAgent(c, slot, fields) {
   return a;
 }
 
-// One conversation with one board. write(bytes) sends to it.
+// Hook-held prompts, one structure: each entry is { pending, resolve }. Ids of prompts that
+// are gone (answered, aborted, or replaced by the next question step) are remembered so a
+// late tap from the board gets 409, not 404.
+export function pendingRegistry({ nextId, refresh }) {
+  const live = new Set();
+  const retired = new Set();
+  const retire = id => { retired.add(id); if (retired.size > 200) retired.delete(retired.values().next().value); };
+
+  function add(body, signal) {
+    return new Promise(resolve => {
+      const p = newPending(body, nextId);
+      const entry = { p, resolve };
+      live.add(entry);
+      signal.addEventListener("abort", () => {
+        if (!live.delete(entry)) return;
+        retire(p.prompt.id); resolve(null); refresh(); // null = no decision; never an allow
+      }, { once: true });
+      refresh();
+    });
+  }
+
+  function answer(agentId, promptId, key) {
+    const mine = [...live].filter(e => e.p.agentId === agentId);
+    const e = mine.find(x => x.p.prompt.id === promptId);
+    if (!e) return mine.length || retired.has(promptId) ? 409 : 404;
+    const r = answerPending(e.p, key, nextId);
+    if (r.error) return r.error;
+    retire(promptId);
+    if (r.done) { live.delete(e); e.resolve(r.output); }
+    refresh();
+    return 200;
+  }
+
+  return { add, answer, list: () => [...live].map(e => e.p) };
+}
+
 // Overlay hook-held prompts on the chats: each chat's oldest pending makes it
 // "waiting" with that prompt; waiting chats come first, oldest wait first.
 export function withPending(chats, pendings) {
@@ -100,6 +135,7 @@ export function withPending(chats, pendings) {
   return [...waiting, ...out.filter(c => !c.prompt)];
 }
 
+// One conversation with one board. write(bytes) sends to it.
 export function session(write, { serverName = os.hostname(), onAnswer = () => 501 } = {}) {
   let sub = null;           // { first, count, fields } once the board subscribes
   let welcomed = false;
@@ -208,34 +244,18 @@ async function main() {
     return;
   }
 
-  // hook-held prompts: request id -> pending. cur is the live board session, if any.
-  const pendings = new Set();
+  // cur is the live board session, if any
   let cur = null, counter = 0;
-  const nextId = () => "d" + ++counter;
-  const refresh = () => { try { cur?.update(withPending(readChats(), [...pendings])); } catch (e) { console.error("reading chats failed:", e.message); } };
-  const resolvers = new Map(); // pending -> resolve(output)
+  const stamp = Date.now().toString(36).slice(-4); // ids stay unique across bridge restarts
+  const nextId = () => "d" + stamp + (++counter).toString(36);
+  const refresh = () => { try { cur?.update(withPending(readChats(), registry.list())); } catch (e) { console.error("reading chats failed:", e.message); } };
+  const registry = pendingRegistry({ nextId, refresh });
 
-  function onAnswer(agentId, promptId, key) {
-    const mine = [...pendings].filter(p => p.agentId === agentId);
-    if (!mine.length) return 404;
-    const p = mine.find(x => x.prompt.id === promptId);
-    if (!p) return 409;
-    const r = answerPending(p, key, nextId);
-    if (r.error) return r.error;
-    if (r.done) { pendings.delete(p); resolvers.get(p)(r.output); resolvers.delete(p); }
-    refresh();
-    return 200;
+  try {
+    await startHookServer({ isReady: () => !!cur?.ready(), onPrompt: registry.add });
+  } catch (e) {
+    console.error("hook server failed, running view-only:", e.message);
   }
-
-  await startHookServer({
-    isReady: () => !!cur?.ready(),
-    onPrompt: (body, signal) => new Promise(resolve => {
-      const p = newPending(body, nextId);
-      pendings.add(p); resolvers.set(p, resolve);
-      signal.addEventListener("abort", () => { pendings.delete(p); resolvers.delete(p); refresh(); }, { once: true });
-      refresh();
-    }),
-  });
 
   const connect = async () => {
     let portPath = opt("--port");
@@ -246,7 +266,7 @@ async function main() {
     if (!portPath) { console.log("no board on USB yet; looking again in 3s"); return setTimeout(connect, 3000); }
 
     const port = new SerialPort({ path: portPath, baudRate: 115200 });
-    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer });
+    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer: registry.answer });
     cur = s;
     let timers = [];
     port.on("open", () => {
