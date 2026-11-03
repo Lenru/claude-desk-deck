@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk Deck Parts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* layout: one narrow column of checklist rows, pocket build first, desk add-ons after */
+  --bg: #0d0f12;
+  --panel: #161a20;
+  --line: #262c35;
+  --ink: #eef1f5;
+  --dim: #8b95a3;
+  --accent: #ff8a3d;  /* the board's "needs you" orange */
+  --warn: #ffcf4a;
+  --display: "Archivo", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 500 16px/1.45 var(--display); }
+main { max-width: 640px; margin: 0 auto; padding: 28px 16px 48px; display: grid; gap: 28px; }
+h1 { font-weight: 800; font-size: 30px; line-height: 1.1; margin: 0; text-wrap: balance; }
+h1 + p { margin: 6px 0 0; color: var(--dim); }
+h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 0 0 10px; }
+.list { display: grid; gap: 8px; }
+label.row { display: grid; grid-template-columns: 22px 1fr auto; gap: 12px; align-items: start;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; }
+label.row:has(input:checked) { opacity: .45; }
+label.row:has(input:checked) .name { text-decoration: line-through; }
+input[type=checkbox] { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); }
+input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.name { font-weight: 800; }
+.name a { color: var(--ink); text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.why { color: var(--dim); font-size: 14px; }
+.price { font: 500 14px var(--mono); font-variant-numeric: tabular-nums; color: var(--accent); white-space: nowrap; }
+.have .price { color: var(--dim); }
+.warn { border-left: 3px solid var(--warn); background: var(--panel); border-radius: 0 10px 10px 0; padding: 12px 14px; }
+.warn b { color: var(--warn); }
+.total { display: flex; justify-content: space-between; padding: 4px 14px 0; font: 500 14px var(--mono); color: var(--dim); }
+.total b { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pocket deck parts</h1>
+    <p>T4-S3 + keyboard + mic + speaker. Tick things off as they arrive.</p>
+  </header>
+
+  <section>
+    <h2>Buy for the pocket deck</h2>
+    <div class="list">
+      <label class="row"><input type="checkbox" id="p-cardkb"><span><span class="name"><a href="https://robotshop.com/products/m5stack-cardkb-mini-keyboard-programmable-unit-v11-mega8a">M5Stack CardKB V1.1</a></span><br><span class="why">The keyboard. Plugs into the side port next to BOOT/RST.</span></span><span class="price">~$10</span></label>
+      <label class="row"><input type="checkbox" id="p-cable"><span><span class="name"><a href="https://www.amazon.com/s?k=grove+to+qwiic+cable">Grove to Qwiic cable</a></span><br><span class="why">CardKB has a Grove plug, the board has Qwiic.</span></span><span class="price">~$3</span></label>
+      <label class="row"><input type="checkbox" id="p-mic"><span><span class="name"><a href="https://www.amazon.com/s?k=INMP441">INMP441 mic board</a></span><br><span class="why">The mic. None of the laptop parts were mics.</span></span><span class="price">~$3</span></label>
+      <label class="row"><input type="checkbox" id="p-amp"><span><span class="name"><a href="https://www.amazon.com/s?k=MAX98357A">MAX98357A amp</a></span><br><span class="why">Drives one speaker. Powered from the BAT pin.</span></span><span class="price">~$6</span></label>
+      <label class="row"><input type="checkbox" id="p-idc"><span><span class="name"><a href="https://www.amazon.com/s?k=1.27mm+2x15+IDC+ribbon+cable">1.27 mm 2×15 IDC ribbon cable</a></span><br><span class="why">Clips onto the board's header, so no soldering on the board.</span></span><span class="price">~$5</span></label>
+      <label class="row"><input type="checkbox" id="p-bat"><span><span class="name"><a href="https://www.amazon.com/s?k=lipo+battery+JST+GH+1.25mm+2+pin">LiPo battery, JST-GH 1.25 mm plug</a></span><br><span class="why">About 1000 mAh. Fits the battery port; the board has an on/off switch.</span></span><span class="price">~$10</span></label>
+    </div>
+    <div class="total"><span>Pocket build, about</span><b>$37</b></div>
+  </section>
+
+  <div class="warn"><b>Before the battery goes in:</b> check its red wire lines up with the + mark on the board. Cheap batteries sometimes come wired backwards, and that kills the board.</div>
+
+  <section>
+    <h2>Optional: sound on the desk deck</h2>
+    <div class="list">
+      <label class="row"><input type="checkbox" id="p-amp2"><span><span class="name"><a href="https://www.amazon.com/s?k=MAX98357A">Second MAX98357A amp</a></span><br><span class="why">For the big X18 speaker in the desk case.</span></span><span class="price">~$6</span></label>
+    </div>
+  </section>
+
+  <section class="have">
+    <h2>Already have</h2>
+    <div class="list">
+      <label class="row"><input type="checkbox" id="h-nb"><span><span class="name">Small boxed speaker (NB2372, "L")</span><br><span class="why">Pocket deck speaker. Sealed box, sounds better than a bare one.</span></span><span class="price">pocket</span></label>
+      <label class="row"><input type="checkbox" id="h-x18"><span><span class="name">Big speaker pair (X18-L / X18-R)</span><br><span class="why">Desk deck speaker. Cut the 4-pin plug or solder to its pins.</span></span><span class="price">desk</span></label>
+      <label class="row"><input type="checkbox" id="h-disc"><span><span class="name">Round black disc</span><br><span class="why">No click on a AA battery: likely dead or a buzzer. Not needed.</span></span><span class="price">skip</span></label>
+      <label class="row"><input type="checkbox" id="h-t4"><span><span class="name">LilyGo T4-S3</span><br><span class="why">The screen. Free pins for sound: 21 38 39 40 41 42 47 48.</span></span><span class="price">done</span></label>
+    </div>
+  </section>
+</main>
+<script>
+for (const box of document.querySelectorAll("input[type=checkbox]")) {
+  try { box.checked = localStorage.getItem(box.id) === "1"; } catch {}
+  box.addEventListener("change", () => { try { localStorage.setItem(box.id, box.checked ? "1" : "0"); } catch {} });
+}
+</script>
+</body>
+</html>
