@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { crc16, pack, reader, cobsEncode, cobsDecode } from "./frame.mjs";
-import { session, clip } from "./deck.mjs";
+import { session, clip, withPending } from "./deck.mjs";
 import { parse, addLines, newTally, costOf } from "./chats.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -60,7 +60,7 @@ test("the T4-S3 conversation: hello, welcome, subscribe, snapshot, updates", () 
   assert.equal(b.frames.length, 0);
 
   b.say({ seq: 1, hello: { protocol: 1, boardId: "246f283fa9c1", type: "t4s3-panel", firmware: "1.0.0", display: { width: 450, height: 600, color: true }, inputs: [3] } });
-  assert.deepEqual(b.frames[0].welcome, { protocol: 1, serverName: "my-pc", serverVersion: "desk-deck 0.1", deviceName: "t4s3-panel-3fa9c1", scope: 1, approved: true }); // 1 = SCOPE_VIEW
+  assert.deepEqual(b.frames[0].welcome, { protocol: 1, serverName: "my-pc", serverVersion: "desk-deck 0.1", deviceName: "t4s3-panel-3fa9c1", scope: 2, approved: true }); // 2 = SCOPE_ACT
 
   b.say({ seq: 2, subscribe: { slotCount: 0, fields: 1 | 2 | 4 | 8 } });
   assert.deepEqual(b.kinds(), ["welcome", "snapshotBegin", "agentChanged", "agentChanged", "snapshotEnd"]);
@@ -71,7 +71,7 @@ test("the T4-S3 conversation: hello, welcome, subscribe, snapshot, updates", () 
   assert.equal(a0.hat.color, "teal");
   assert.equal(a1.slot, 1);
   assert.equal(a1.status, 3);
-  assert.equal(a1.waiting.kind, 3);                // answer in VS Code, no buttons
+  assert.equal(a1.waiting.kind, 3);                // no transcript question: plain input prompt
 
   b.frames.length = 0;
   b.s.update([chat({ status: "idle", tool: "", unseen: true }), chat({ id: "ef567890", title: "WM · search", status: "waiting", hat: null })]);
@@ -84,7 +84,7 @@ test("the T4-S3 conversation: hello, welcome, subscribe, snapshot, updates", () 
 
   b.frames.length = 0;
   b.say({ seq: 7, ping: { timeMs: 42 } });
-  b.say({ seq: 8, answer: { agentId: "abcd1234", promptId: "p1", key: "1" } });
+  b.say({ seq: 8, focus: { agentId: "abcd1234" } });
   assert.deepEqual(b.frames[0], { seq: 7, pong: { timeMs: 42 } });
   assert.equal(b.frames[1].seq, 8);
   assert.equal(b.frames[1].result.code, 501);
@@ -96,6 +96,60 @@ test("text is clipped to the firmware's buffers, UTF-8 safe", () => {
   assert.ok(Buffer.byteLength(long) <= 11, long);
   assert.ok(long.endsWith("…"));
   assert.ok(!long.includes("\uFFFD"));
+});
+
+const pend = (agentId, since, title = "run this command?") => ({ agentId, sessionId: agentId + "-x", since, prompt: { id: "d" + since, kind: 1, title, detail: "", context: "", options: [{ key: "1", label: "yes" }] } });
+const hello = { seq: 1, hello: { protocol: 1, boardId: "246f283fa9c1", type: "t4s3-panel", firmware: "1", display: { width: 450, height: 600, color: true }, inputs: [3] } };
+
+test("a pending prompt goes on its chat and moves it to the top", () => {
+  const idle = chat({ id: "aaaa1111", status: "idle" }), busy = chat({ id: "bbbb2222" });
+  const out = withPending([idle, busy], [pend("bbbb2222", 50)]);
+  assert.deepEqual(out.map(c => c.id), ["bbbb2222", "aaaa1111"]);
+  assert.equal(out[0].status, "waiting");
+  assert.equal(out[0].statusSinceMs, 50);
+  assert.equal(out[0].prompt.title, "run this command?");
+  assert.equal(busy.status, "running"); // input untouched
+});
+
+test("a pending for an unknown, untitled chat still shows", () => {
+  const out = withPending([], [{ ...pend("cccc3333", 5), req: { cwd: "C:\\x\\acme" } }]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].id, "cccc3333");
+  assert.equal(out[0].title, "acme");
+  assert.equal(out[0].status, "waiting");
+});
+
+test("one chat asking twice shows the oldest first", () => {
+  const older = pend("aaaa1111", 10, "first"), newer = pend("aaaa1111", 20, "second");
+  assert.equal(withPending([chat({ id: "aaaa1111" })], [newer, older])[0].prompt.title, "first");
+  assert.equal(withPending([chat({ id: "aaaa1111" })], [newer])[0].prompt.title, "second");
+});
+
+test("answer frame: 200 resolves, stale id 409, unknown agent 404", () => {
+  const codes = { p1: 200, stale: 409, nobody: 404 }, seen = [];
+  const frames = [];
+  const s = session(bytes => reader(pb => frames.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes), {
+    onAnswer: (a, p, k) => { seen.push([a, p, k]); return codes[p]; },
+  });
+  const say = obj => s.feed(pack(Frame.encode(Frame.fromObject(obj)).finish()));
+  say(hello);
+  frames.length = 0;
+  for (const [seq, p] of [[11, "p1"], [12, "stale"], [13, "nobody"]]) say({ seq, answer: { agentId: "abcd1234", promptId: p, key: "1" } });
+  assert.deepEqual(frames.map(f => [f.seq, f.result.code]), [[11, 200], [12, 409], [13, 404]]);
+  assert.deepEqual(seen[0], ["abcd1234", "p1", "1"]);
+});
+
+test("replugged board gets the waiting prompt in its snapshot", () => {
+  const b = fakeBoard();
+  b.say(hello);
+  b.say({ seq: 2, subscribe: { slotCount: 0, fields: 1 | 4 } });
+  b.s.update(withPending([chat({ id: "aaaa1111" })], [pend("aaaa1111", 9)]));
+  b.frames.length = 0;
+  b.say(hello);
+  b.say({ seq: 2, subscribe: { slotCount: 0, fields: 1 | 4 } });
+  const agent = b.frames.find(f => f.agentChanged).agentChanged.agent;
+  assert.equal(agent.waiting.id, "d9");
+  assert.equal(agent.waiting.title, "run this command?");
 });
 
 const line = o => JSON.stringify({ sessionId: "11112222-aaaa", cwd: "C:\\Users\\dev\\Desktop\\my-dashboard", timestamp: "2026-10-24T10:00:00Z", entrypoint: "claude-vscode", ...o });

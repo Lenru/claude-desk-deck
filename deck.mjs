@@ -7,8 +7,9 @@
 //   node deck.mjs --dry      no board: print what the screen would show
 //   node deck.mjs --list     list serial ports
 //
-// Scope is VIEW: the board shows everything, and its answer / focus /
-// interrupt buttons get a polite 501 until we wire hooks.
+// Scope is ACT: the board shows everything and can answer permission,
+// question and plan prompts (hookserver.mjs + prompts.mjs). Its focus /
+// interrupt buttons still get a polite 501.
 
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +17,8 @@ import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { pack, reader } from "./frame.mjs";
 import { readChats } from "./chats.mjs";
+import { newPending, answerPending } from "./prompts.mjs";
+import { startHookServer } from "./hookserver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
@@ -64,9 +67,10 @@ export function toAgent(c, slot, fields) {
     updatedAtMs: c.updatedAtMs,
   });
   if (fields & PROMPT && c.status === "waiting") {
-    // the real question and its choices; answering from the board isn't wired, so it says where to answer
+    // a hook-held prompt the board can answer, else the transcript's question (view only)
     const q = c.question ?? { title: "Claude asked you something", options: [] };
-    a.waiting = {
+    if (c.prompt) a.waiting = c.prompt;
+    else a.waiting = {
       id: clip("q" + c.statusSinceMs, 16), kind: q.options.length ? 2 : 3, // QUESTION, or INPUT when there are no choices
       title: clip(q.title, 96), detail: clip(q.detail, 512), context: "answer it in VS Code",
       options: q.options.slice(0, 6).map((label, i) => ({ key: String(i + 1), label: clip(label, 96) })),
@@ -76,7 +80,27 @@ export function toAgent(c, slot, fields) {
 }
 
 // One conversation with one board. write(bytes) sends to it.
-export function session(write, { serverName = os.hostname() } = {}) {
+// Overlay hook-held prompts on the chats: each chat's oldest pending makes it
+// "waiting" with that prompt; waiting chats come first, oldest wait first.
+export function withPending(chats, pendings) {
+  const oldest = new Map();
+  for (const p of [...pendings].sort((a, b) => a.since - b.since)) if (!oldest.has(p.agentId)) oldest.set(p.agentId, p);
+  const out = chats.map(c => {
+    const p = oldest.get(c.id);
+    return p ? { ...c, status: "waiting", prompt: p.prompt, statusSinceMs: p.since } : c;
+  });
+  for (const [id, p] of oldest) {
+    if (chats.some(c => c.id === id)) continue;
+    const cwd = p.req?.cwd ?? "", folder = path.basename(cwd);
+    out.push({ id, title: folder, folder, cwd, status: "waiting", prompt: p.prompt, statusSinceMs: p.since, unseen: false,
+      tool: "", detail: "", model: "", modelLabel: "", lastPrompt: "", branch: "", tokens: undefined, turns: 0, costUsd: 0,
+      startedAtMs: p.since, updatedAtMs: p.since, context: { used: 0, window: 200000 } });
+  }
+  const waiting = out.filter(c => c.prompt).sort((a, b) => a.statusSinceMs - b.statusSinceMs);
+  return [...waiting, ...out.filter(c => !c.prompt)];
+}
+
+export function session(write, { serverName = os.hostname(), onAnswer = () => 501 } = {}) {
   let sub = null;           // { first, count, fields } once the board subscribes
   let welcomed = false;
   let chats = [];
@@ -109,7 +133,7 @@ export function session(write, { serverName = os.hostname() } = {}) {
     if (f.hello) {
       welcomed = true; sub = null;
       const name = clip(`${f.hello.type || "board"}-${(f.hello.boardId || "").slice(-6)}`, 40);
-      send({ welcome: { protocol: 1, serverName: clip(serverName, 48), serverVersion: VERSION, deviceName: name, scope: 1, approved: true } });
+      send({ welcome: { protocol: 1, serverName: clip(serverName, 48), serverVersion: VERSION, deviceName: name, scope: 2, approved: true } });
     } else if (!welcomed) {
       return; // Hello must come first
     } else if (f.subscribe) {
@@ -120,6 +144,8 @@ export function session(write, { serverName = os.hostname() } = {}) {
     } else if (f.getState) {
       if (sub) snapshot();
       result(seq, 204);
+    } else if (f.answer) {
+      result(seq, onAnswer(f.answer.agentId, f.answer.promptId, f.answer.key));
     } else if (f.listHats) {
       send({ seq, hatList: {} });
     } else if (f.listAccounts) {
@@ -147,7 +173,9 @@ export function session(write, { serverName = os.hostname() } = {}) {
 
   function ping() { if (welcomed) send({ seq: 0, ping: { timeMs: Date.now() } }); }
 
-  return { feed: reader(onFrame), update, ping };
+  const ready = () => welcomed && !!sub;
+
+  return { feed: reader(onFrame), update, ping, ready };
 }
 
 // ---------------- CLI ----------------
@@ -180,6 +208,35 @@ async function main() {
     return;
   }
 
+  // hook-held prompts: request id -> pending. cur is the live board session, if any.
+  const pendings = new Set();
+  let cur = null, counter = 0;
+  const nextId = () => "d" + ++counter;
+  const refresh = () => { try { cur?.update(withPending(readChats(), [...pendings])); } catch (e) { console.error("reading chats failed:", e.message); } };
+  const resolvers = new Map(); // pending -> resolve(output)
+
+  function onAnswer(agentId, promptId, key) {
+    const mine = [...pendings].filter(p => p.agentId === agentId);
+    if (!mine.length) return 404;
+    const p = mine.find(x => x.prompt.id === promptId);
+    if (!p) return 409;
+    const r = answerPending(p, key, nextId);
+    if (r.error) return r.error;
+    if (r.done) { pendings.delete(p); resolvers.get(p)(r.output); resolvers.delete(p); }
+    refresh();
+    return 200;
+  }
+
+  await startHookServer({
+    isReady: () => !!cur?.ready(),
+    onPrompt: (body, signal) => new Promise(resolve => {
+      const p = newPending(body, nextId);
+      pendings.add(p); resolvers.set(p, resolve);
+      signal.addEventListener("abort", () => { pendings.delete(p); resolvers.delete(p); refresh(); }, { once: true });
+      refresh();
+    }),
+  });
+
   const connect = async () => {
     let portPath = opt("--port");
     if (!portPath) {
@@ -189,8 +246,8 @@ async function main() {
     if (!portPath) { console.log("no board on USB yet; looking again in 3s"); return setTimeout(connect, 3000); }
 
     const port = new SerialPort({ path: portPath, baudRate: 115200 });
-    const s = session(bytes => port.write(Buffer.from(bytes)));
-    const refresh = () => { try { s.update(readChats()); } catch (e) { console.error("reading chats failed:", e.message); } };
+    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer });
+    cur = s;
     let timers = [];
     port.on("open", () => {
       console.log(`connected to ${portPath}`);
@@ -200,7 +257,7 @@ async function main() {
     port.on("data", s.feed);
     // a failed open (a flasher has the port) emits error and never close
     port.on("error", e => { console.error(`${portPath}: ${e.message}`); if (!port.isOpen) setTimeout(connect, 3000); });
-    port.on("close", () => { timers.forEach(clearInterval); console.log("board unplugged; looking again in 3s"); setTimeout(connect, 3000); });
+    port.on("close", () => { if (cur === s) cur = null; timers.forEach(clearInterval); console.log("board unplugged; looking again in 3s"); setTimeout(connect, 3000); });
   };
   connect();
 }
