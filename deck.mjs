@@ -79,6 +79,8 @@ export function toAgent(c, slot, fields) {
   return a;
 }
 
+const log = (...a) => { if (!process.env.NODE_TEST_CONTEXT) console.log(new Date().toISOString(), ...a); };
+
 // Hook-held prompts, one structure: each entry is { pending, resolve }. Ids of prompts that
 // are gone (answered, aborted, or replaced by the next question step) are remembered so a
 // late tap from the board gets 409, not 404.
@@ -92,8 +94,10 @@ export function pendingRegistry({ nextId, refresh }) {
       const p = newPending(body, nextId);
       const entry = { p, resolve };
       live.add(entry);
+      log("prompt", p.prompt.id, p.agentId, body?.tool_name);
       signal.addEventListener("abort", () => {
         if (!live.delete(entry)) return;
+        log("hook gone", p.prompt.id);
         retire(p.prompt.id); resolve(null); refresh(); // null = no decision; never an allow
       }, { once: true });
       refresh();
@@ -116,6 +120,7 @@ export function pendingRegistry({ nextId, refresh }) {
   function settle(p) {
     const e = [...live].find(x => x.p === p);
     if (!e) return false;
+    log("answered in VS Code", p.prompt.id);
     live.delete(e); retire(p.prompt.id); e.resolve(null); refresh();
     return true;
   }
@@ -209,6 +214,7 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
     } else if (f.answer) {
       let code;
       try { code = onAnswer(f.answer.agentId, f.answer.promptId, f.answer.key); } catch { code = 500; }
+      log("board answer", f.answer.agentId, f.answer.promptId, f.answer.key, "->", code);
       result(seq, code);
     } else if (f.listHats) {
       send({ seq, hatList: {} });

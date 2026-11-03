@@ -54,6 +54,13 @@ test("board answers: hook prints the decision", async () => {
   assert.equal(fs.existsSync(file), false);
 });
 
+test("a slow tap still lands: no idle socket timeout on /prompt", async () => {
+  const file = tmp();
+  const s = await startHookServer({ isReady: () => true, onPrompt: () => new Promise(r => setTimeout(() => r(allow), 6500)), file });
+  try { assert.equal(await runHook({ stdin, env: VS, file }), JSON.stringify(allow)); } // Node's default agent cut it at 5 s, live
+  finally { await s.close(); }
+});
+
 test("null decision prints nothing", async () => {
   const file = tmp();
   const s = await startHookServer({ isReady: () => true, onPrompt: async () => null, file });

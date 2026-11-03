@@ -10,7 +10,7 @@ const mac = (secret, who, nonce) => crypto.createHmac("sha256", secret).update(w
 
 const call = (port, secret, method, route, body, timeout) => new Promise((ok, no) => {
   const nonce = crypto.randomBytes(16).toString("hex");
-  const req = http.request({ host: "127.0.0.1", port, path: route, method, headers: { "x-deck-nonce": nonce, "x-deck-auth": mac(secret, "client", nonce), "content-type": "application/json" }, timeout }, res => {
+  const req = http.request({ host: "127.0.0.1", port, path: route, method, headers: { "x-deck-nonce": nonce, "x-deck-auth": mac(secret, "client", nonce), "content-type": "application/json" }, timeout, agent: false }, res => { // agent: false, Node's default agent drops an idle socket after 5 s
     const chunks = [];
     res.on("data", c => chunks.push(c));
     res.on("end", () => {
