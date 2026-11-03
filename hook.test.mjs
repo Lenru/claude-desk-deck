@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
+import crypto from "node:crypto";
 import { startHookServer } from "./hookserver.mjs";
 import { runHook } from "./deck-hook.mjs";
 
@@ -79,4 +81,25 @@ test("hook gives up: onPrompt sees the abort", async () => {
   ac.abort(); await req; await sleep(100);
   assert.equal(signal.aborted, true);
   await s.close();
+});
+
+async function fake(handler) {
+  const file = tmp();
+  const srv = http.createServer(handler);
+  await new Promise(ok => srv.listen(0, "127.0.0.1", ok));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ port: srv.address().port, secret: "s" }));
+  return { file, close: () => { srv.close(); srv.closeAllConnections(); } };
+}
+
+test("200 with a malformed body prints nothing", async () => {
+  const f = await fake((req, res) => { res.setHeader("x-deck-proof", crypto.createHmac("sha256", "s").update(req.headers["x-deck-nonce"]).digest("hex")); res.end("not json"); });
+  assert.equal(await runHook({ stdin, env: {}, file: f.file }), "");
+  f.close();
+});
+
+test("impostor server without a valid proof prints nothing", async () => {
+  const f = await fake((req, res) => res.end(JSON.stringify(req.url === "/ready" ? { ready: true } : { output: allow })));
+  assert.equal(await runHook({ stdin, env: {}, file: f.file }), "");
+  f.close();
 });

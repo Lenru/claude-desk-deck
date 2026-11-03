@@ -3,13 +3,23 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
+const proofOf = (secret, nonce) => crypto.createHmac("sha256", secret).update(nonce).digest("hex");
+
 const call = (port, secret, method, route, body, timeout) => new Promise((ok, no) => {
-  const req = http.request({ host: "127.0.0.1", port, path: route, method, headers: { "x-deck-secret": secret, "content-type": "application/json" }, timeout }, res => {
+  const nonce = crypto.randomBytes(16).toString("hex");
+  const req = http.request({ host: "127.0.0.1", port, path: route, method, headers: { "x-deck-secret": secret, "x-deck-nonce": nonce, "content-type": "application/json" }, timeout }, res => {
     const chunks = [];
     res.on("data", c => chunks.push(c));
-    res.on("end", () => res.statusCode === 200 ? ok(JSON.parse(Buffer.concat(chunks).toString("utf8"))) : no(new Error("status " + res.statusCode)));
+    res.on("end", () => {
+      try {
+        const got = Buffer.from(String(res.headers["x-deck-proof"] ?? "")), want = Buffer.from(proofOf(secret, nonce));
+        if (res.statusCode !== 200 || got.length !== want.length || !crypto.timingSafeEqual(got, want)) throw new Error("rejected");
+        ok(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch (e) { no(e); }
+    });
     res.on("error", no);
   });
   req.on("timeout", () => req.destroy(new Error("timeout")));
@@ -28,11 +38,13 @@ export async function runHook({ stdin, env, file }) {
 }
 
 async function main() {
-  let stdin = "";
-  for await (const c of process.stdin) stdin += c;
-  const out = await runHook({ stdin, env: process.env, file: path.join(os.homedir(), ".desk-deck", "hook.json") });
-  if (out) process.stdout.write(out);
-  process.exit(0);
+  let out = "";
+  try {
+    let stdin = "";
+    for await (const c of process.stdin) stdin += c;
+    out = await runHook({ stdin, env: process.env, file: path.join(os.homedir(), ".desk-deck", "hook.json") });
+  } catch {}
+  if (out) process.stdout.write(out, () => process.exit(0)); else process.exit(0);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(() => process.exit(0));

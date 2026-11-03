@@ -10,7 +10,10 @@ const send = (res, code, obj) => { res.writeHead(code, { "content-type": "applic
 export async function startHookServer({ isReady, onPrompt, file = path.join(os.homedir(), ".desk-deck", "hook.json") }) {
   const secret = crypto.randomBytes(32).toString("hex");
   const server = http.createServer(async (req, res) => {
-    if (req.headers["x-deck-secret"] !== secret) return send(res, 403, { error: "forbidden" });
+    const given = Buffer.from(String(req.headers["x-deck-secret"] ?? ""));
+    if (given.length !== Buffer.byteLength(secret) || !crypto.timingSafeEqual(given, Buffer.from(secret))) return send(res, 403, { error: "forbidden" });
+    const nonce = req.headers["x-deck-nonce"]; // proves to the hook that we know the secret
+    if (nonce) res.setHeader("x-deck-proof", crypto.createHmac("sha256", secret).update(String(nonce)).digest("hex"));
     try {
       if (req.method === "GET" && req.url === "/ready") return send(res, 200, { ready: !!isReady() });
       if (req.method === "POST" && req.url === "/prompt") {
@@ -28,8 +31,8 @@ export async function startHookServer({ isReady, onPrompt, file = path.join(os.h
   });
   await new Promise((ok, no) => { server.once("error", no); server.listen(0, "127.0.0.1", ok); });
   const { port } = server.address();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ port, secret }));
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, JSON.stringify({ port, secret }), { mode: 0o600 });
   return {
     port,
     close: () => new Promise(ok => {
