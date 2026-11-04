@@ -36,6 +36,7 @@ node deck.mjs --port COM5      # if auto-detect misses it
 | done, unread (striped) | Claude finished its reply in the last 30 min |
 | idle | finished longer ago, or a turn with no write for 10 min. Chats untouched for 24h drop off |
 | hat | brand at the front of the tab name: Acme, Globex, WM, OS, Personal |
+| looks | optional: with `~/.desk-deck/looks.json` (`{ url, key, token }`) the bridge polls the hub for a body colour and exact hat colour per tab-name group or chat, cached in `looks-cache.json`. Without it, the hats above |
 
 ## Act from the deck
 

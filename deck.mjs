@@ -21,6 +21,7 @@ import { spawn } from "node:child_process";
 import protobuf from "protobufjs";
 import { pack, reader } from "./frame.mjs";
 import { readChats, tail } from "./chats.mjs";
+import { startLooks, applyLooks, wire } from "./looks.mjs";
 import { newPending, answerPending } from "./prompts.mjs";
 import { startHookServer } from "./hookserver.mjs";
 import { startUsage } from "./usage.mjs";
@@ -57,7 +58,8 @@ export function toAgent(c, slot, fields) {
     folder: clip(c.folder, 48),
     context: c.context.used ? c.context : undefined,
     unseen: c.unseen,
-    hat: c.hat ? { shape: c.hat.shape, color: c.hat.color, automatic: true } : undefined,
+    hat: c.hat ? { shape: c.hat.shape, color: c.hat.color, automatic: true, rgb: wire(c.hat.rgb ?? null) } : undefined,
+    bodyRgb: wire(c.body ?? null),
     activity: c.tool || c.detail ? { tool: clip(c.tool, 24), detail: clip(c.detail, 128) } : undefined, // an idle detail: a usage tile's numbers
   });
   if (fields & CARD) Object.assign(a, {
@@ -371,8 +373,10 @@ async function main() {
   const stamp = Date.now().toString(36).slice(-4); // ids stay unique across bridge restarts
   const nextId = () => "d" + stamp + (++counter).toString(36);
   const usage = startUsage({ onChange: () => refresh(), log });
+  const looks = startLooks({ onChange: () => refresh(), log });
+  looks.poll();
   // Usage tiles go first, so they sit right under any chat that needs you.
-  const refresh = () => { try { { const list = withPending([...usage.list(), ...readChats()], registry.list()); for (const s of sessions) s.update(list); }; } catch (e) { console.error("reading chats failed:", e.message); } };
+  const refresh = () => { try { { const list = withPending([...usage.list(), ...readChats().map(c => applyLooks(c, looks.rows()))], registry.list()); for (const s of sessions) s.update(list); }; } catch (e) { console.error("reading chats failed:", e.message); } };
   const registry = pendingRegistry({ nextId, refresh });
   const onFocus = openInVscode;
   usage.poll();
