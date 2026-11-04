@@ -131,3 +131,19 @@ test("boardStore.forget returns how many boards it removed", () => {
   assert.equal(s.forget(), 2);
   assert.equal(s.forget(), 0);
 });
+
+test("loadPki keeps the stored certificate when the host set has no IP yet", async () => {
+  const dir = tmp();
+  const a = await loadPki(dir, ["pc.local", "10.0.0.50"]);
+  const b = await loadPki(dir, ["pc.local"]);
+  assert.equal(b.regenerated, false);
+  assert.equal(b.keptOld, true);
+  assert.equal(b.hostsKey, a.hostsKey);
+  assert.deepEqual(b.fingerprint, a.fingerprint);
+  assert.equal((await loadPki(tmp(), ["pc.local"])).keptOld, false);
+});
+
+test("lanHosts skips VPN and tap adapters", () => {
+  const ifaces = { "OpenVPN TAP": [A("10.8.0.2")], Wintun: [A("10.9.0.2")], ZeroTier: [A("10.7.0.2")], Ethernet: [A("10.0.0.5")] };
+  assert.deepEqual(lanHosts(ifaces, "pc"), ["pc.local", "10.0.0.5"]);
+});

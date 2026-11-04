@@ -24,8 +24,6 @@ import { newPending, answerPending } from "./prompts.mjs";
 import { startHookServer } from "./hookserver.mjs";
 import { startUsage } from "./usage.mjs";
 import { boardStore } from "./boards.mjs";
-import { loadPki, lanHosts, signCsr } from "./pki.mjs";
-import { startListener } from "./listener.mjs";
 import { runWifi, ttyAsk } from "./wifi-cli.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -177,6 +175,19 @@ export function withPending(chats, pendings) {
 }
 
 // One conversation with one board. write(bytes) sends to it.
+// certSerialFor must never throw: a corrupt boards.json would otherwise take USB down with it
+export function makePairing({ dir, pki, boards, signCsr, onIssued = () => {} }) {
+  return {
+    certSerialFor: id => { try { const r = boards.get(id); return r && r.hostsKey === pki.hostsKey ? r.serial : ""; } catch { return ""; } },
+    async issue(id, csr, deviceName) {
+      const { certDer, serialHex } = await signCsr(dir, csr, id);
+      boards.put(id, { serial: serialHex, hostsKey: pki.hostsKey });
+      onIssued(id);
+      return { cert: certDer, ca: pki.caDer, hosts: pki.hosts, port: 7341, serverFingerprint: pki.fingerprint, deviceName, certSerial: serialHex };
+    },
+  };
+}
+
 export function session(write, { serverName = os.hostname(), onAnswer = () => 501, transport = "usb", pairing = null, onBoard = () => {} } = {}) {
   let sub = null;           // { first, count, fields } once the board subscribes
   let welcomed = false;
@@ -238,7 +249,8 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       result(seq, code);
     } else if (f.certRequest) {
       const csr = f.certRequest.csr;
-      if (transport !== "usb" || !pairing) return result(seq, 403, "pair over USB");
+      if (transport !== "usb") return result(seq, 403, "pair over USB");
+      if (!pairing) return result(seq, 503, "wifi off");
       if (!csr || csr.length > 600) return result(seq, 400, "bad csr");
       Promise.resolve().then(() => pairing.issue(boardId, Buffer.from(csr), deviceName))
         .then(c => { log("board paired", c.certSerial); send({ seq, certIssued: c }); })
@@ -372,30 +384,27 @@ async function main() {
 
   let pairing = null; // stays null only if the PKI cannot load; a bind failure still allows USB pairing
   try {
+    const { loadPki, lanHosts, signCsr } = await import("./pki.mjs");
+    const { startListener } = await import("./listener.mjs");
     const dir = path.join(os.homedir(), ".desk-deck"), boards = boardStore();
     const pki = await loadPki(dir, lanHosts());
+    if (pki.keptOld) log("wifi: no LAN address yet, keeping the old certificate");
     if (pki.regenerated) boards.forget();
-    pairing = {
-      certSerialFor: id => { const r = boards.get(id); return r && r.hostsKey === pki.hostsKey ? r.serial : ""; },
-      async issue(id, csr, deviceName) {
-        const { certDer, serialHex } = await signCsr(dir, csr, id);
-        boards.put(id, { serial: serialHex, hostsKey: pki.hostsKey });
-        return { cert: certDer, ca: pki.caDer, hosts: pki.hosts, port: 7341, serverFingerprint: pki.fingerprint, deviceName, certSerial: serialHex };
-      },
-    };
+    const socks = new Map(); // live Wi-Fi session -> its socket
+    pairing = makePairing({ dir, pki, boards, signCsr, onIssued: id => { for (const [s, k] of socks) if (s.boardId === id) k.destroy(); } });
     const l = await startListener({
       pki, boards, port: 7341,
       makeSession: (write, { socket, onBoard }) => {
         const s = session(write, { transport: "wifi", pairing, onBoard, onAnswer: registry.answer });
-        sessions.add(s);
+        sessions.add(s); socks.set(s, socket);
         log("wifi: board connected");
         const ping = setInterval(s.ping, 5000);
-        socket.on("close", () => { sessions.delete(s); clearInterval(ping); log("wifi: board left"); });
+        socket.on("close", () => { sessions.delete(s); socks.delete(s); clearInterval(ping); log("wifi: board left"); });
         refresh();
         return s;
       },
     });
-    log(`wifi: listening on ${l.port}`);
+    log(`wifi: listening on ${l.port} (if the deck can't reach it, mark this network Private)`);
   } catch (e) {
     console.error("wifi: listener off (USB pairing still works, Wi-Fi is off):", e.message);
   }

@@ -118,3 +118,12 @@ test("tty: Ctrl+C rejects and restores raw mode", async () => {
   await assert.rejects(p, /aborted/);
   assert.equal(i.raw, false);
 });
+
+test("an SSID over 32 bytes or a password over 64 bytes never reaches the bridge", async () => {
+  for (const [q, v, line] of [["Wi-Fi network name:", "é".repeat(17), "network name too long (max 32 bytes)"], ["Password (not shown):", "p".repeat(65), "password too long (max 64 bytes)"]]) {
+    const lines = [];
+    const code = await runWifi({ ask: async x => (x === q ? v : "ok"), file: tmp(), out: l => lines.push(l) });
+    assert.equal(code, 1);
+    assert.deepEqual(lines, [line]);
+  }
+});

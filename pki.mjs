@@ -11,7 +11,7 @@ x509.cryptoProvider.set(globalThis.crypto);
 const EC = { name: "ECDSA", namedCurve: "P-256" };
 const SIG = { name: "ECDSA", hash: "SHA-256" };
 const TEN_YEARS = 10 * 365 * 24 * 3600 * 1000;
-const SKIP_NAME = /vEthernet|WSL|Hyper-V|Docker|VirtualBox|VMware|Loopback|Tailscale/i;
+const SKIP_NAME = /vEthernet|WSL|Hyper-V|Docker|VirtualBox|VMware|Loopback|Tailscale|Wintun|OpenVPN|ZeroTier|TAP/i;
 
 export function lanHosts(ifaces = os.networkInterfaces(), hostname = os.hostname()) {
   const ips = [];
@@ -64,10 +64,13 @@ async function loadCa(dir) {
 export async function loadPki(dir, hosts) {
   fs.mkdirSync(dir, { recursive: true });
   const ca = await loadCa(dir);
-  const key = hostsKey(hosts);
   const files = ["server-key.pem", "server.pem", "pki.json"].map(f => path.join(dir, f));
   let stored = null;
   try { stored = JSON.parse(fs.readFileSync(files[2], "utf8")).hostsKey; } catch {}
+  // no LAN address yet (started before DHCP): keep the stored certificate rather than unpair every board
+  const keptOld = !!stored && files.every(f => fs.existsSync(f)) && !hosts.some(h => /^[\d.]+$/.test(h));
+  if (keptOld) hosts = stored.split(",");
+  const key = hostsKey(hosts);
   const regenerated = !(stored === key && files.every(f => fs.existsSync(f)));
   if (regenerated) {
     const keys = await subtle.generateKey(EC, true, ["sign", "verify"]);
@@ -95,7 +98,7 @@ export async function loadPki(dir, hosts) {
     serverKeyPem: fs.readFileSync(files[0], "utf8"),
     serverCertPem,
     fingerprint: crypto.createHash("sha256").update(Buffer.from(serverCert.rawData)).digest(),
-    hosts, hostsKey: key, regenerated,
+    hosts, hostsKey: key, regenerated, keptOld,
   };
 }
 

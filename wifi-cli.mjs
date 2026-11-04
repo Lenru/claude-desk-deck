@@ -11,6 +11,8 @@ const LINES = {
 export async function runWifi({ ask, file, out }) {
   const ssid = await ask("Wi-Fi network name:", { hidden: false });
   const password = await ask("Password (not shown):", { hidden: true });
+  if (Buffer.byteLength(ssid) > 32) { out("network name too long (max 32 bytes)"); return 1; }
+  if (Buffer.byteLength(password) > 64) { out("password too long (max 64 bytes)"); return 1; }
   let hook;
   try { hook = JSON.parse(fs.readFileSync(file, "utf8")); } catch { out("bridge not running"); return 1; }
   try {

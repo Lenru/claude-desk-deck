@@ -7,7 +7,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { crc16, pack, reader, cobsEncode, cobsDecode } from "./frame.mjs";
-import { session, clip, withPending, pendingRegistry, answeredElsewhere } from "./deck.mjs";
+import { session, clip, withPending, pendingRegistry, answeredElsewhere, makePairing } from "./deck.mjs";
+import { boardStore } from "./boards.mjs";
+import os from "node:os";
+import fs from "node:fs";
 import { parse, addLines, newTally, costOf } from "./chats.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -445,4 +448,26 @@ test("sendWifi: a netStatus before the Result 204 does not count", async () => {
   b.say({ netStatus: { wifi: 4 } });
   b.say({ netStatus: { wifi: 5, ip: "10.0.0.7" } });
   assert.deepEqual(await p, { ok: true, state: "CONNECTED", ip: "10.0.0.7" });
+});
+
+test("certRequest without pairing: 503 on USB, 403 on Wi-Fi", async () => {
+  const csr = Buffer.from("x");
+  const u = wifiBoard({ transport: "usb" }); u.say(hello); u.say({ seq: 9, certRequest: { csr } }); await later();
+  assert.equal(u.frames.find(f => f.seq === 9).result.code, 503);
+  const w = wifiBoard({ transport: "wifi" }); w.say(hello); w.say({ seq: 9, certRequest: { csr } }); await later();
+  assert.equal(w.frames.find(f => f.seq === 9).result.code, 403);
+});
+
+test("makePairing: certSerialFor survives a corrupt boards.json; issue tells onIssued", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deckpair-"));
+  const file = path.join(dir, "boards.json");
+  const boards = boardStore(file);
+  const told = [];
+  const p = makePairing({ dir, pki: { hostsKey: "k", caDer: Buffer.from("a"), hosts: ["h"], fingerprint: Buffer.from("f") }, boards, signCsr: async () => ({ certDer: Buffer.from("c"), serialHex: "ab" }), onIssued: id => told.push(id) });
+  const r = await p.issue("b1", Buffer.from("x"), "dev");
+  assert.equal(r.certSerial, "ab");
+  assert.deepEqual(told, ["b1"]);
+  assert.equal(p.certSerialFor("b1"), "ab");
+  fs.writeFileSync(file, "{bad");
+  assert.equal(p.certSerialFor("b1"), "");
 });

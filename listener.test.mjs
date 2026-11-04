@@ -29,12 +29,12 @@ async function boardCert(dir, id) {
   return { serialHex, cert: x509.PemConverter.encode(certDer, "CERTIFICATE"), key: key.export({ type: "pkcs8", format: "pem" }) };
 }
 
-async function rig() {
+async function rig(opts = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "decklis-"));
   const pki = await loadPki(dir, ["pc.local", "127.0.0.1"]);
   const boards = boardStore(path.join(dir, "boards.json"));
   const l = await startListener({
-    pki, boards, port: 0, host: "127.0.0.1",
+    pki, boards, port: 0, host: "127.0.0.1", ...opts,
     makeSession: (write, o) => session(write, { ...o, transport: "wifi" }),
   });
   const good = await boardCert(dir, "b1");
@@ -79,15 +79,15 @@ test("bytes sent in the same write as the head reach the session", async () => {
   c.sock.destroy(); await r.l.close();
 });
 
-test("a CA-signed cert not in the record is dropped, also after forget", async () => {
+test("a CA-signed cert not in the record gets 403, also after forget", async () => {
   const r = await rig();
   const s = r.dial(await boardCert(r.dir, "b9")); s.sock.write(REQ);
   await s.closed();
-  assert.ok(!s.text().includes("101"));
+  assert.match(s.text(), /^HTTP\/1.1 403/);
   r.boards.forget();
   const c = r.dial(r.good); c.sock.write(REQ);
   await c.closed();
-  assert.ok(!c.text().includes("101"));
+  assert.match(c.text(), /^HTTP\/1.1 403/);
   await r.l.close();
 });
 
@@ -169,3 +169,23 @@ async function rig2() {
   const wait = async f => { for (let i = 0; i < 150 && !f(); i++) await new Promise(r => setTimeout(r, 20)); };
   return { l, good, dial, wait, answers };
 }
+
+test("a corrupt boards.json refuses the socket without throwing", async () => {
+  const r = await rig();
+  fs.writeFileSync(path.join(r.dir, "boards.json"), "{not json");
+  const c = r.dial(r.good); c.sock.write(REQ);
+  await c.closed();
+  assert.ok(!c.text().includes("101"));
+  const d = r.dial(r.good); d.sock.write(REQ);
+  await d.closed();
+  await r.l.close();
+});
+
+test("a Wi-Fi session with no frame for idleMs is closed", async () => {
+  const r = await rig({ idleMs: 200 });
+  const c = r.dial(r.good); c.sock.write(REQ);
+  await r.wait(() => c.text().includes("101"));
+  await c.closed();
+  assert.match(c.text(), /^HTTP\/1.1 101/);
+  await r.l.close();
+});
