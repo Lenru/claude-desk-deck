@@ -282,6 +282,13 @@ test("answeredElsewhere: needs a matching tool_use and a result for every match"
   assert.equal(answeredElsewhere(["half a li\"ne", use("a", "ls"), res("a")].join("\n"), rq), true);
 });
 
+test("answeredElsewhere: key order does not matter (the hook gets schema order, the transcript model order)", () => {
+  const t = JSON.stringify({ message: { content: [{ type: "tool_use", id: "a", name: "Bash", input: { command: "ls", description: "d", timeout: 5 } }] } });
+  const hook = { tool_name: "Bash", tool_input: { command: "ls", timeout: 5, description: "d" } };
+  assert.equal(answeredElsewhere([t, res("a")].join("\n"), hook), true);
+  assert.equal(answeredElsewhere([t, res("a")].join("\n"), { ...hook, tool_input: { ...hook.tool_input, timeout: 6 } }), false);
+});
+
 test("registry: settle resolves null, refreshes, retires the id, leaves others", async () => {
   const { r, refreshes } = registry(), ac = new AbortController();
   const a = r.add(perm("aaaa1111"), ac.signal), b = r.add(perm("bbbb2222"), ac.signal);

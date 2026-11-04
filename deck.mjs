@@ -130,15 +130,16 @@ export function pendingRegistry({ nextId, refresh }) {
 
 // A click in VS Code never ends the hook, so the transcript is the tell: the
 // tool_use line precedes the hook, and a tool_result for it lands once answered.
-// shortcut: inputs compare by JSON.stringify, which relies on key order; holds
-// because both come from the same parsed object. Upgrade if a mismatch shows up.
+// Inputs compare with sorted keys: the hook gets them in the tool's schema order
+// (command, timeout, description), the transcript in the model's order.
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b))) : x);
 export function answeredElsewhere(text, req) {
-  const want = JSON.stringify(req.tool_input), ids = [], done = new Set();
+  const want = canon(req.tool_input), ids = [], done = new Set();
   for (const line of text.split("\n")) {
     let o; try { o = JSON.parse(line); } catch { continue; }
     if (!Array.isArray(o?.message?.content)) continue;
     for (const b of o.message.content) {
-      if (b?.type === "tool_use" && b.name === req.tool_name && JSON.stringify(b.input) === want) ids.push(b.id);
+      if (b?.type === "tool_use" && b.name === req.tool_name && canon(b.input) === want) ids.push(b.id);
       else if (b?.type === "tool_result") done.add(b.tool_use_id);
     }
   }
