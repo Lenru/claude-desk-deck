@@ -328,3 +328,11 @@ test("onAnswer that throws gives result 500 and the session keeps working", () =
   assert.equal(frames[0].result.code, 500);
   assert.equal(frames[1].pong.timeMs, 1);
 });
+
+test("brand hats: Acme teal, WM red, Globex purple (the deck rings the tile in it)", () => {
+  const hat = name => parse([line({ type: "custom-title", customTitle: name }), u("go")].join("\n"), NOW, NOW).hat;
+  assert.deepEqual(hat("Acme · weekly posts"), { shape: "beanie", color: "teal" });
+  assert.deepEqual(hat("WM · site"), { shape: "crown", color: "red" });
+  assert.deepEqual(hat("Globex · offers"), { shape: "cap", color: "purple" });
+  assert.equal(hat("random chat"), null);
+});
