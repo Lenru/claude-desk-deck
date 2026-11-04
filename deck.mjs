@@ -240,7 +240,7 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       net = f.netStatus;
       waiter?.done(net);
     } else if (f.result) {
-      if (waiter && seq === waiter.seq && f.result.code !== 204) waiter.done(null);
+      if (waiter && seq === waiter.seq) { if (f.result.code !== 204) waiter.done(null); else waiter.acked = true; }
     } else if (f.listHats) {
       send({ seq, hatList: {} });
     } else if (f.listAccounts) {
@@ -273,12 +273,14 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
   // Password lives only in this call's frame; resolves with the board's Wi-Fi outcome.
   function sendWifi({ ssid, password }, timeoutMs = 30_000) {
     if (transport !== "usb") throw new Error("Wi-Fi is set over USB only");
+    if (waiter) return Promise.resolve({ ok: false, state: "BUSY" });
     return new Promise(resolve => {
       const seq = ++outSeq;
-      const finish = r => { clearTimeout(timer); waiter = null; resolve(r); };
+      const finish = r => { clearTimeout(timer); if (waiter === me) waiter = null; resolve(r); };
       const timer = setTimeout(() => finish({ ok: false, state: "TIMEOUT" }), timeoutMs);
-      waiter = { seq, done: n => {
+      const me = waiter = { seq, acked: false, done: n => {
         if (!n) return finish({ ok: false, state: "REFUSED" });
+        if (!me.acked) return; // a status before the Result 204 is from before the config
         if (n.wifi === 5 || (n.wifi === 3 && n.ip)) finish({ ok: true, state: "CONNECTED", ip: n.ip });
         else if (WIFI[n.wifi]) finish({ ok: false, state: WIFI[n.wifi] });
       } };

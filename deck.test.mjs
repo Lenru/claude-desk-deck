@@ -426,3 +426,23 @@ test("sendWifi: WRONG_PASSWORD, REFUSED, TIMEOUT, and USB-only", async () => {
   const w = wifiBoard({ transport: "wifi" });
   await assert.rejects(async () => w.s.sendWifi({ ssid: "h", password: "p" }));
 });
+
+test("sendWifi: a second overlapping call is BUSY and the first still resolves", async () => {
+  const b = wifiBoard();
+  const p1 = b.s.sendWifi({ ssid: "h", password: "p" }, 500);
+  assert.deepEqual(await b.s.sendWifi({ ssid: "x", password: "y" }), { ok: false, state: "BUSY" });
+  assert.equal(b.frames.length, 1);
+  b.say({ seq: b.frames[0].seq, result: { code: 204 } });
+  b.say({ netStatus: { wifi: 5, ip: "10.0.0.9" } });
+  assert.equal((await p1).state, "CONNECTED");
+});
+
+test("sendWifi: a netStatus before the Result 204 does not count", async () => {
+  const b = wifiBoard();
+  const p = b.s.sendWifi({ ssid: "h", password: "p" }, 500);
+  b.say({ netStatus: { wifi: 5, ip: "1.1.1.1" } });
+  b.say({ seq: b.frames[0].seq, result: { code: 204 } });
+  b.say({ netStatus: { wifi: 4 } });
+  b.say({ netStatus: { wifi: 5, ip: "10.0.0.7" } });
+  assert.deepEqual(await p, { ok: true, state: "CONNECTED", ip: "10.0.0.7" });
+});
