@@ -337,12 +337,12 @@ test("brand hats: Acme teal, WM red, Globex purple (the deck rings the tile in i
   assert.equal(hat("random chat"), null);
 });
 
-test("order: needs you, usage, working, hungry, asleep; newest first inside each, so the deck's 16 keep what matters", () => {
+test("order: usage (locked, in account order), needs you, working, hungry, asleep; newest first inside each", () => {
   const c = (id, status, updatedAtMs, over = {}) => chat({ id, status, updatedAtMs, statusSinceMs: updatedAtMs, unseen: false, ...over });
   const chats = [
     c("old-idle", "idle", 1), c("new-idle", "idle", 9), c("hungry", "idle", 5, { unseen: true }),
     c("old-run", "running", 2), c("new-run", "running", 8), c("usage-claude", "idle", 3, { pinned: true }),
-    c("ask", "waiting", 4),
+    c("ask", "waiting", 4), c("usage-work", "idle", 99, { pinned: true }),
   ];
-  assert.deepEqual(withPending(chats, []).map(x => x.id), ["ask", "usage-claude", "new-run", "old-run", "hungry", "new-idle", "old-idle"]);
+  assert.deepEqual(withPending(chats, []).map(x => x.id), ["usage-claude", "usage-work", "ask", "new-run", "old-run", "hungry", "new-idle", "old-idle"]);
 });

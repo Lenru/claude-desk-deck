@@ -148,8 +148,9 @@ export function answeredElsewhere(text, req) {
 }
 
 // Overlay hook-held prompts on the chats: each chat's oldest pending makes it
-// "waiting" with that prompt. Order (the board keeps the first 16): waiting, oldest
-// wait first; then pinned (usage), working, unread, asleep, each newest first.
+// "waiting" with that prompt. Order (the board keeps the first 16): pinned (usage, in
+// account order, never moving), waiting oldest wait first, then working, unread, asleep,
+// each newest first.
 export function withPending(chats, pendings) {
   const oldest = new Map();
   for (const p of [...pendings].sort((a, b) => a.since - b.since)) if (!oldest.has(p.agentId)) oldest.set(p.agentId, p);
@@ -164,8 +165,9 @@ export function withPending(chats, pendings) {
       tool: "", detail: "", model: "", modelLabel: "", lastPrompt: "", branch: "", tokens: undefined, turns: 0, costUsd: 0,
       startedAtMs: p.since, updatedAtMs: p.since, context: { used: 0, window: 200000 } });
   }
-  const rank = c => (c.status === "waiting" ? 0 : c.pinned ? 1 : c.status === "running" ? 2 : c.unseen ? 3 : 4);
-  return out.sort((a, b) => rank(a) - rank(b) || (rank(a) ? (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0) : a.statusSinceMs - b.statusSinceMs));
+  const rank = c => (c.pinned ? 0 : c.status === "waiting" ? 1 : c.status === "running" ? 2 : c.unseen ? 3 : 4);
+  const within = [() => 0, (a, b) => a.statusSinceMs - b.statusSinceMs, (a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0)];
+  return out.sort((a, b) => rank(a) - rank(b) || within[Math.min(rank(a), 2)](a, b));
 }
 
 // One conversation with one board. write(bytes) sends to it.
@@ -285,7 +287,7 @@ async function main() {
   let cur = null, counter = 0;
   const stamp = Date.now().toString(36).slice(-4); // ids stay unique across bridge restarts
   const nextId = () => "d" + stamp + (++counter).toString(36);
-  const usage = startUsage({ onChange: () => refresh() });
+  const usage = startUsage({ onChange: () => refresh(), log });
   // Usage tiles go first, so they sit right under any chat that needs you.
   const refresh = () => { try { cur?.update(withPending([...usage.list(), ...readChats()], registry.list())); } catch (e) { console.error("reading chats failed:", e.message); } };
   const registry = pendingRegistry({ nextId, refresh });

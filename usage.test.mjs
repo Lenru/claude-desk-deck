@@ -61,19 +61,19 @@ test("startUsage: asks once per account with the saved login, keeps the last num
   const u = startUsage({ accounts: [{ name: "Personal", dir: ".claude" }, acct], home: h, fetchFn, now: () => NOW, intervalMs: 0 });
   await u.poll();
   assert.deepEqual(asked, [["https://api.anthropic.com/api/oauth/usage", "Bearer tok-.claude"]]);
-  assert.deepEqual(u.list().map(c => c.detail), ["5h 10% · wk 20%"]);
+  assert.deepEqual(u.list().map(c => c.detail), ["5h 10% · wk 20%", "checking…"]);
   answer = { status: 429, body: { error: { type: "rate_limit_error" } } };
   await u.poll();
-  assert.deepEqual(u.list().map(c => c.detail), ["5h 10% · wk 20%"]);
+  assert.deepEqual(u.list().map(c => c.detail), ["5h 10% · wk 20%", "checking…"]);
   u.stop();
   fs.rmSync(h, { recursive: true, force: true });
 });
 
-test("startUsage: no credentials file or a network error means no tile, never a throw", async () => {
+test("startUsage: an account with no numbers yet keeps its spot with a checking tile, never a throw", async () => {
   const h = home([[".claude", NOW + 3600_000]]);
   const u = startUsage({ accounts: [{ name: "Personal", dir: ".claude" }, acct], home: h, fetchFn: async () => { throw new Error("offline"); }, now: () => NOW, intervalMs: 0 });
   await u.poll();
-  assert.deepEqual(u.list(), []);
+  assert.deepEqual(u.list().map(c => [c.id, c.detail, c.pinned, c.context.used]), [["usage-claude", "checking…", true, 0], ["usage-work", "checking…", true, 0]]);
   u.stop();
   fs.rmSync(h, { recursive: true, force: true });
 });
