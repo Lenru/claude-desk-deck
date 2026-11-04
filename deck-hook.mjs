@@ -37,7 +37,7 @@ export async function runHook({ stdin, env, file }) {
   } catch { return ""; }
 }
 
-const MARK = "deck-hook.mjs", INSTALL_TIMEOUT_SEC = 600;
+const MARK = "deck-hook.mjs", INSTALL_TIMEOUT_SEC = 3600; // an hour away from the desk and the prompt is still on the deck
 const ours = h => String(h?.command ?? "").includes(MARK);
 const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; };
 
