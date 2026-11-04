@@ -148,7 +148,8 @@ export function answeredElsewhere(text, req) {
 }
 
 // Overlay hook-held prompts on the chats: each chat's oldest pending makes it
-// "waiting" with that prompt; waiting chats come first, oldest wait first.
+// "waiting" with that prompt. Order (the board keeps the first 16): waiting, oldest
+// wait first; then pinned (usage), working, unread, asleep, each newest first.
 export function withPending(chats, pendings) {
   const oldest = new Map();
   for (const p of [...pendings].sort((a, b) => a.since - b.since)) if (!oldest.has(p.agentId)) oldest.set(p.agentId, p);
@@ -163,9 +164,8 @@ export function withPending(chats, pendings) {
       tool: "", detail: "", model: "", modelLabel: "", lastPrompt: "", branch: "", tokens: undefined, turns: 0, costUsd: 0,
       startedAtMs: p.since, updatedAtMs: p.since, context: { used: 0, window: 200000 } });
   }
-  const w = c => c.status === "waiting";
-  const waiting = out.filter(w).sort((a, b) => a.statusSinceMs - b.statusSinceMs);
-  return [...waiting, ...out.filter(c => !w(c))];
+  const rank = c => (c.status === "waiting" ? 0 : c.pinned ? 1 : c.status === "running" ? 2 : c.unseen ? 3 : 4);
+  return out.sort((a, b) => rank(a) - rank(b) || (rank(a) ? (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0) : a.statusSinceMs - b.statusSinceMs));
 }
 
 // One conversation with one board. write(bytes) sends to it.

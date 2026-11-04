@@ -31,6 +31,7 @@ export function usageChat(acct, u, fetchedMs, now = Date.now(), timeZone) {
     id: "usage-" + (acct.dir.replace(/^\.claude-?/, "") || "claude"),
     title: `Usage · ${acct.name}`,
     status: "idle",
+    pinned: true, // sits right under the chats that need you
     statusSinceMs: fetchedMs,
     unseen: top >= WARN_PCT,
     tool: "",

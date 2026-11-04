@@ -336,3 +336,13 @@ test("brand hats: Acme teal, WM red, Globex purple (the deck rings the tile in i
   assert.deepEqual(hat("Globex · offers"), { shape: "cap", color: "purple" });
   assert.equal(hat("random chat"), null);
 });
+
+test("order: needs you, usage, working, hungry, asleep; newest first inside each, so the deck's 16 keep what matters", () => {
+  const c = (id, status, updatedAtMs, over = {}) => chat({ id, status, updatedAtMs, statusSinceMs: updatedAtMs, unseen: false, ...over });
+  const chats = [
+    c("old-idle", "idle", 1), c("new-idle", "idle", 9), c("hungry", "idle", 5, { unseen: true }),
+    c("old-run", "running", 2), c("new-run", "running", 8), c("usage-claude", "idle", 3, { pinned: true }),
+    c("ask", "waiting", 4),
+  ];
+  assert.deepEqual(withPending(chats, []).map(x => x.id), ["ask", "usage-claude", "new-run", "old-run", "hungry", "new-idle", "old-idle"]);
+});
