@@ -22,17 +22,17 @@ test("parseUsage: the 5-hour and weekly percentages and resets; a missing window
   assert.equal(parseUsage(null), null);
 });
 
-test("usageChat: a tile with both numbers, a bar at the fuller limit, striped at 80%", () => {
+test("usageChat: awake with room, alert from 80%, both numbers, a bar at the fuller limit", () => {
   const c = usageChat(acct, parseUsage(reply(42, 61)), NOW, NOW, "America/New_York");
   assert.equal(c.id, "usage-work");
   assert.equal(c.title, "Usage · Work");
-  assert.equal(c.status, "idle");
+  assert.equal(c.status, "running");
   assert.equal(c.detail, "5h 42% · wk 61%");
   assert.deepEqual(c.context, { used: 61, window: 100 });
   assert.equal(c.unseen, false);
   assert.deepEqual(c.hat, acct.hat);
   assert.equal(c.lastPrompt, "5h resets 7:49 AM · week resets Mon 5:59 PM · checked 4:00 AM");
-  assert.equal(usageChat(acct, parseUsage(reply(80, 10)), NOW, NOW).unseen, true);
+  assert.equal(usageChat(acct, parseUsage(reply(80, 10)), NOW, NOW).status, "error");
   const p = usageChat({ name: "Personal", dir: ".claude" }, parseUsage(reply(1, 2)), NOW, NOW);
   assert.equal(p.id, "usage-claude");
   assert.equal(p.hat, null);
@@ -108,4 +108,12 @@ test("startUsage: a 429's retry-after is honoured before asking again", async ()
   t += 60_000; await u.poll();    // past 347 s
   assert.equal(asked, 2);
   fs.rmSync(h, { recursive: true, force: true });
+});
+
+test("usageChat: a full limit sleeps and says when it wakes; never hungry", () => {
+  const five = usageChat(acct, parseUsage(reply(100, 18)), NOW, NOW, "America/New_York");
+  assert.deepEqual([five.status, five.unseen, five.detail], ["idle", false, "back at 7:49 AM"]);
+  const week = usageChat(acct, parseUsage(reply(40, 100)), NOW, NOW, "America/New_York");
+  assert.deepEqual([week.status, week.detail], ["idle", "back Mon 5:59 PM"]);
+  assert.equal(usageChat(acct, parseUsage(reply(100, 18)), NOW, Date.parse("2026-11-04T13:00:00Z")).status, "running"); // it reset
 });

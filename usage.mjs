@@ -18,7 +18,9 @@ export const ACCOUNTS = [
   { name: "Work", dir: ".claude-work", cache: ".claude-work/.claude.json", hat: { shape: "headphones", color: "sky" } },
 ];
 const FRESH_MS = 5 * 60_000; // numbers younger than this are not worth a request
-const WARN_PCT = 80; // Noah, 2026-11-04: the tile turns striped from here
+// The critter tells the account's state (Noah, 2026-11-04): awake with room, alert from
+// 80%, asleep at a full limit (it cannot work), with when it wakes.
+const WARN_PCT = 80;
 
 const win = w => (w && typeof w.utilization === "number" ? { pct: Math.round(w.utilization), resetsMs: Date.parse(w.resets_at) } : null);
 export function parseUsage(j) {
@@ -35,12 +37,15 @@ export function usageChat(acct, u, fetchedMs, now = Date.now(), timeZone) {
   return {
     id: "usage-" + (acct.dir.replace(/^\.claude-?/, "") || "claude"),
     title: `Usage · ${acct.name}`,
-    status: "idle",
-    pinned: true, // sits right under the chats that need you
+    status: !fetchedMs || top >= 100 ? "idle" : top >= WARN_PCT ? "error" : "running",
+    pinned: true, // the first row, never moving
     statusSinceMs: fetchedMs,
-    unseen: top >= WARN_PCT,
+    unseen: false,
     tool: "",
-    detail: fetchedMs ? `5h ${five}% · wk ${week}%` : "checking…", // no numbers yet: the tile still holds its spot
+    detail: !fetchedMs ? "checking…" // no numbers yet: the tile still holds its spot
+      : five >= 100 ? `back at ${t(u.five.resetsMs)}` // asleep says "full"; 16 characters fit
+      : week >= 100 ? `back ${t(u.week.resetsMs, true)}`
+      : `5h ${five}% · wk ${week}%`,
     question: null,
     cwd: "", folder: "", model: "", modelLabel: "",
     context: { used: top, window: 100 },

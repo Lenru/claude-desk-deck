@@ -26,7 +26,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
 
 const VERSION = "desk-deck 0.1";
-const STATUS = { running: 2, waiting: 3, idle: 4 };
+const STATUS = { running: 2, waiting: 3, idle: 4, error: 5 };
 const TILE = 1, CARD = 2, PROMPT = 4;
 
 // nanopb max_size counts the terminating NUL; clip on a UTF-8 boundary with "…" like the real deck
