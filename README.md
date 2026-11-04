@@ -19,8 +19,9 @@ node deck.mjs --port COM5      # if auto-detect misses it
 1. Install PlatformIO (VS Code extension "PlatformIO IDE"). The first build downloads
    ESP-IDF, about 1 GB.
 2. `git clone https://github.com/brushknight/agents-deck` somewhere outside this folder.
-3. `git checkout next-question-stays` (the patch: after you answer one question of a
-   multi-question prompt, the deck stays on the next one instead of jumping home).
+3. Apply this repo's fixes: `git am <this folder>/firmware-patches/*.patch` (after you answer,
+   the deck stays on the next question or on that chat; plans say "approve it in VS Code").
+   On this PC they are already on agents-deck's `next-question-stays` branch.
 4. Stop the bridge first, it holds the port. Then, from `firmware/devices/lilygo-t4-s3/idf5`:
    `pio run -e idf5 -t upload --upload-port COMx`
    (if it can't connect: hold BOOT, tap RST, let go of BOOT, try again).
