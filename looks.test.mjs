@@ -44,7 +44,13 @@ test("invalid values count as null and fall through", () => {
     { kind: "group", match: "Acme", body: "orange", hat_shape: "sombrero", hat_color: "#4FB3A6" },
     { kind: "other", match: "", body: null, hat_shape: "crown", hat_color: null },
   ];
-  assert.deepEqual(lookFor("Acme · x", "s", rows), { body: null, hat: { shape: "crown", color: "teal", rgb: "#4FB3A6" } });
+  assert.deepEqual(lookFor("Acme · x", "s", rows), none);
+});
+
+test("the other row never repaints a grouped chat", () => {
+  const rows = [...seed.slice(0, 5), { kind: "other", match: "", body: "#FFFFFF", hat_shape: "crown", hat_color: null }];
+  assert.deepEqual(lookFor("Acme · x", "s", rows), { body: null, hat: acmeHat });
+  assert.equal(lookFor("random", "s", rows).body, "#FFFFFF");
 });
 
 test("a deleted group row falls to the other row", () => {

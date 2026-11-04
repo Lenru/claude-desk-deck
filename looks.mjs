@@ -29,11 +29,10 @@ export const wire = hex => (hex ? 0x1000000 | parseInt(hex.slice(1), 16) : 0);
 
 export function lookFor(title, sessionId, rows) {
   const prefix = (title ?? "").split(/\s*·\s*/)[0].trim().toLowerCase();
-  // chat row, then the group row, then the other row: each field takes the first valid value
+  // chat row, then the base row (the matched group, else the other row, never both): each field takes the first valid value
   const chain = [
     rows.find(r => r.kind === "chat" && r.match === sessionId),
-    rows.find(r => r.kind === "group" && (r.match ?? "").toLowerCase() === prefix),
-    rows.find(r => r.kind === "other"),
+    rows.find(r => r.kind === "group" && (r.match ?? "").toLowerCase() === prefix) ?? rows.find(r => r.kind === "other"),
   ].filter(Boolean);
   const first = (key, ok) => chain.map(r => r[key]).find(ok) ?? null;
   const isColor = v => typeof v === "string" && HEX.test(v);
