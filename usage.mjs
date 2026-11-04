@@ -1,5 +1,7 @@
 // Claude subscription usage (5-hour and weekly limits), one deck tile per account.
-// Reads each account's saved login and asks the endpoint Claude Code's /usage uses.
+// First Claude Code's own saved copy (cachedUsageUtilization in the account's .claude.json,
+// free); when that is over 5 minutes old, the account's saved login asks the endpoint
+// Claude Code's /usage uses, honouring a 429's retry-after (Claude Code polls it too).
 // The token is read, sent to Anthropic and dropped: never stored, logged, sent to the
 // board or refreshed (refreshing could sign Claude Code out). An expired login, a 429
 // or no network keeps the last numbers.
@@ -12,9 +14,10 @@ import path from "node:path";
 const URL = "https://api.anthropic.com/api/oauth/usage";
 // Order is the deck's: the first row, WM on the left, Work on the right (Noah, 2026-11-04).
 export const ACCOUNTS = [
-  { name: "WM", dir: ".claude", hat: { shape: "top hat", color: "sky" } },
-  { name: "Work", dir: ".claude-work", hat: { shape: "headphones", color: "sky" } },
+  { name: "WM", dir: ".claude", cache: ".claude.json", hat: { shape: "top hat", color: "sky" } },
+  { name: "Work", dir: ".claude-work", cache: ".claude-work/.claude.json", hat: { shape: "headphones", color: "sky" } },
 ];
+const FRESH_MS = 5 * 60_000; // numbers younger than this are not worth a request
 const WARN_PCT = 80; // Noah, 2026-11-04: the tile turns striped from here
 
 const win = w => (w && typeof w.utilization === "number" ? { pct: Math.round(w.utilization), resetsMs: Date.parse(w.resets_at) } : null);
@@ -52,18 +55,32 @@ export function startUsage({ accounts = ACCOUNTS, home = os.homedir(), fetchFn =
   const last = new Map(); // account dir -> { u, at }
   const heard = new Map(); // account dir -> last outcome, logged when it changes
   const note = (acct, what) => { if (heard.get(acct.dir) !== what) log("usage", acct.name, what); heard.set(acct.dir, what); };
+  const waitUntil = new Map(); // account dir -> no request before this (a 429's retry-after)
+  function fromCache(acct) {
+    try {
+      const c = JSON.parse(fs.readFileSync(path.join(home, acct.cache), "utf8")).cachedUsageUtilization;
+      const u = parseUsage(c?.utilization);
+      if (!u || !(c.fetchedAtMs > (last.get(acct.dir)?.at ?? 0))) return false;
+      last.set(acct.dir, { u, at: c.fetchedAtMs });
+      return true;
+    } catch { return false; }
+  }
   async function one(acct) {
+    const cached = acct.cache ? fromCache(acct) : false;
+    if (now() - (last.get(acct.dir)?.at ?? 0) < FRESH_MS || now() < (waitUntil.get(acct.dir) ?? 0)) return cached;
     let o;
-    try { o = JSON.parse(fs.readFileSync(path.join(home, acct.dir, ".credentials.json"), "utf8")).claudeAiOauth; } catch { return false; }
-    if (!o?.accessToken || !(o.expiresAt > now())) return note(acct, "login expired, waiting for Claude Code to renew it"), false;
+    try { o = JSON.parse(fs.readFileSync(path.join(home, acct.dir, ".credentials.json"), "utf8")).claudeAiOauth; } catch { return cached; }
+    if (!o?.accessToken || !(o.expiresAt > now())) return note(acct, "login expired, waiting for Claude Code to renew it"), cached;
     try {
       const r = await fetchFn(URL, { headers: { Authorization: "Bearer " + o.accessToken, "anthropic-beta": "oauth-2025-04-20" }, signal: AbortSignal.timeout(10_000) });
       const u = r.status === 200 ? parseUsage(await r.json()) : null;
       note(acct, u ? "ok" : `HTTP ${r.status}`);
-      if (!u) return false;
+      const ra = Number(r.headers?.get?.("retry-after"));
+      if (r.status === 429) waitUntil.set(acct.dir, now() + (ra > 0 ? ra * 1000 : FRESH_MS) + 5_000);
+      if (!u) return cached;
       last.set(acct.dir, { u, at: now() });
       return true;
-    } catch (e) { note(acct, "failed: " + e.message); return false; }
+    } catch (e) { note(acct, "failed: " + e.message); return cached; }
   }
   const poll = async () => { if ((await Promise.all(accounts.map(one))).some(Boolean)) onChange(); };
   const timer = intervalMs ? setInterval(poll, intervalMs) : null;

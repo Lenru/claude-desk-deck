@@ -77,3 +77,35 @@ test("startUsage: an account with no numbers yet keeps its spot with a checking 
   u.stop();
   fs.rmSync(h, { recursive: true, force: true });
 });
+
+const wm = { name: "WM", dir: ".claude", cache: ".claude.json" };
+const withCache = (h, fetchedAtMs, utilization) => fs.writeFileSync(path.join(h, ".claude.json"), JSON.stringify({ other: "x", cachedUsageUtilization: { fetchedAtMs, utilization } }));
+
+test("startUsage: Claude Code's saved copy is used first; no request while it is fresh", async () => {
+  const h = home([[".claude", NOW + 3600_000]]);
+  withCache(h, NOW - 60_000, reply(3, 52));
+  let asked = 0;
+  const u = startUsage({ accounts: [wm], home: h, fetchFn: async () => (asked++, { status: 200, json: async () => reply(9, 9) }), now: () => NOW, intervalMs: 0 });
+  await u.poll();
+  assert.equal(asked, 0);
+  assert.deepEqual(u.list().map(c => c.detail), ["5h 3% · wk 52%"]);
+  withCache(h, NOW - 10 * 60_000, reply(3, 52)); // stale now: ask
+  const v = startUsage({ accounts: [wm], home: h, fetchFn: async () => (asked++, { status: 200, json: async () => reply(9, 9) }), now: () => NOW, intervalMs: 0 });
+  await v.poll();
+  assert.equal(asked, 1);
+  assert.deepEqual(v.list().map(c => c.detail), ["5h 9% · wk 9%"]);
+  fs.rmSync(h, { recursive: true, force: true });
+});
+
+test("startUsage: a 429's retry-after is honoured before asking again", async () => {
+  const h = home([[".claude", NOW + 3600_000]]);
+  let t = NOW, asked = 0;
+  const fetchFn = async () => (asked++, { status: 429, headers: new Headers({ "retry-after": "347" }), json: async () => ({}) });
+  const u = startUsage({ accounts: [wm], home: h, fetchFn, now: () => t, intervalMs: 0 });
+  await u.poll();
+  t += 300_000; await u.poll();   // the old 5-minute poll: too early, no request
+  assert.equal(asked, 1);
+  t += 60_000; await u.poll();    // past 347 s
+  assert.equal(asked, 2);
+  fs.rmSync(h, { recursive: true, force: true });
+});
