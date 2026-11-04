@@ -101,8 +101,12 @@ export async function loadPki(dir, hosts) {
 
 export async function signCsr(dir, csr, boardId) {
   if (csr.length > 600) throw new Error("csr too large");
+  // the CN is built by string, so a board id must not carry DN syntax
+  if (!/^[\w-]{1,64}$/.test(boardId)) throw new Error("bad board id");
   const text = csr.toString("latin1");
   const req = new x509.Pkcs10CertificateRequest(text.includes("-----BEGIN") ? text : csr);
+  const k = req.publicKey.algorithm;
+  if (k.name !== "ECDSA" || k.namedCurve !== "P-256") throw new Error("csr key must be EC P-256");
   if (!(await req.verify())) throw new Error("csr signature invalid");
   const ca = await loadCa(dir);
   const serialHex = randSerial();

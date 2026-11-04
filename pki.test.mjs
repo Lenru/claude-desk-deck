@@ -95,3 +95,32 @@ test("boardStore round trips and reads fresh", () => {
   s.forget();
   assert.equal(s2.bySerial("cd34"), null);
 });
+
+test("signCsr rejects non-P-256 keys", async () => {
+  const dir = tmp();
+  await loadPki(dir, ["pc.local"]);
+  const gen = async (alg) => {
+    const keys = await crypto.webcrypto.subtle.generateKey(alg, true, ["sign", "verify"]);
+    const sig = alg.name === "ECDSA" ? { name: "ECDSA", hash: "SHA-256" } : alg;
+    return Buffer.from((await x509.Pkcs10CertificateRequestGenerator.create({ name: "CN=x", keys, signingAlgorithm: sig })).rawData);
+  };
+  await assert.rejects(signCsr(dir, await gen({ name: "ECDSA", namedCurve: "P-384" }), "b"), /P-256/);
+  const rsa = await gen({ name: "RSASSA-PKCS1-v1_5", modulusLength: 1024, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" });
+  await assert.rejects(signCsr(dir, rsa, "b"), /P-256/);
+});
+
+test("signCsr rejects board ids carrying DN syntax", async () => {
+  const dir = tmp();
+  await loadPki(dir, ["pc.local"]);
+  const csr = await makeCsr();
+  for (const id of ["a,O=x", "a+CN=b", "", "x".repeat(65)]) await assert.rejects(signCsr(dir, csr, id), /board id/);
+});
+
+test("boardStore refuses a corrupt file and leaves it untouched", () => {
+  const file = path.join(tmp(), "boards.json");
+  fs.writeFileSync(file, "{not json");
+  const s = boardStore(file);
+  assert.throws(() => s.get("x"));
+  assert.throws(() => s.put("x", { serial: "1", hostsKey: "k" }));
+  assert.equal(fs.readFileSync(file, "utf8"), "{not json");
+});

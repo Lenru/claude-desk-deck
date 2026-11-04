@@ -4,10 +4,16 @@ import path from "node:path";
 
 export function boardStore(file = path.join(os.homedir(), ".desk-deck", "boards.json")) {
   // read fresh every call so --forget-board needs no restart
-  const read = () => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; } };
+  // only a missing file is empty; a corrupt one must throw or the next put drops every board
+  const read = () => {
+    try { return JSON.parse(fs.readFileSync(file, "utf8")); }
+    catch (e) { if (e.code === "ENOENT") return {}; throw e; }
+  };
   const write = m => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(m, null, 2), { mode: 0o600 });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(m, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, file);
   };
   return {
     get: id => read()[id] ?? null,
