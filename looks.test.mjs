@@ -112,3 +112,20 @@ test("startLooks fetches, caches, notifies once, survives failures", async () =>
   await offline.poll();
   assert.deepEqual(offline.rows(), seed);
 });
+
+test("a hung fetch is aborted, logs once, keeps rows; overlapping polls are skipped", async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "looks.json"), JSON.stringify({ url: "https://x.test", key: "k", token: "t" }));
+  fs.writeFileSync(path.join(dir, "looks-cache.json"), JSON.stringify(seed));
+  let calls = 0;
+  const lines = [];
+  const hang = (u, o) => { calls++; return new Promise((_, rej) => o.signal.addEventListener("abort", () => rej(o.signal.reason))); };
+  const l = startLooks({ dir, intervalMs: 0, fetch: hang, log: m => lines.push(m) });
+  const first = l.poll();
+  await l.poll(); // first is still pending: returns at once
+  assert.equal(calls, 1);
+  await first;
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /TimeoutError/);
+  assert.deepEqual(l.rows(), seed);
+});

@@ -49,8 +49,8 @@ export function applyLooks(chat, rows) {
   return { ...chat, hat, body };
 }
 
-export function startLooks({ dir = path.join(os.homedir(), ".desk-deck"), intervalMs = 5000, fetch = globalThis.fetch, onChange = () => {}, log = console.log } = {}) {
-  let rows = null, timer = null, failed = false, cfg = null;
+export function startLooks({ dir = path.join(os.homedir(), ".desk-deck"), intervalMs = 15000, fetch = globalThis.fetch, onChange = () => {}, log = console.log } = {}) {
+  let rows = null, timer = null, failed = false, busy = false, cfg = null;
   try { cfg = JSON.parse(fs.readFileSync(path.join(dir, "looks.json"), "utf8")); } catch {}
   const cache = path.join(dir, "looks-cache.json");
   const api = { rows: () => rows, poll: async () => {}, stop: () => clearInterval(timer) };
@@ -59,11 +59,14 @@ export function startLooks({ dir = path.join(os.homedir(), ".desk-deck"), interv
 
   const fail = why => { if (!failed) log(`looks: fetch failed (${why})`); failed = true; };
   api.poll = async () => {
+    if (busy) return; // polls never overlap, so an older answer cannot overwrite a newer one
+    busy = true;
     try {
       const res = await fetch(`${cfg.url}/rest/v1/rpc/deck_looks_read`, {
         method: "POST",
         headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json", "Content-Profile": "hub" },
         body: JSON.stringify({ p_token: cfg.token }),
+        signal: AbortSignal.timeout(4000),
       });
       const data = res.status === 200 ? await res.json() : null;
       // the RPC answers 200 [] to a wrong token and a real read is never empty
@@ -74,7 +77,7 @@ export function startLooks({ dir = path.join(os.homedir(), ".desk-deck"), interv
       rows = data;
       try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(cache, JSON.stringify(data)); } catch {}
       onChange();
-    } catch (e) { fail(e?.name ?? "error"); }
+    } catch (e) { fail(e?.name ?? "error"); } finally { busy = false; }
   };
   if (intervalMs > 0) { timer = setInterval(api.poll, intervalMs); timer.unref?.(); }
   return api;
