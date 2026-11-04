@@ -198,17 +198,18 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
     try { f = Frame.toObject(Frame.decode(pb), { longs: Number, defaults: false }); } catch { return; }
     const seq = f.seq ?? 0;
     if (f.hello) {
-      welcomed = true; sub = null;
+      welcomed = true; sub = null; log("board hello");
       const name = clip(`${f.hello.type || "board"}-${(f.hello.boardId || "").slice(-6)}`, 40);
       send({ welcome: { protocol: 1, serverName: clip(serverName, 48), serverVersion: VERSION, deviceName: name, scope: 2, approved: true } });
     } else if (!welcomed) {
       return; // Hello must come first
     } else if (f.subscribe) {
-      sub = { first: f.subscribe.firstSlot ?? 0, count: f.subscribe.slotCount ?? 0, fields: f.subscribe.fields || TILE };
+      sub = { first: f.subscribe.firstSlot ?? 0, count: f.subscribe.slotCount ?? 0, fields: f.subscribe.fields || TILE }; log("board subscribe");
       snapshot();
     } else if (f.ping) {
       send({ seq, pong: { timeMs: f.ping.timeMs ?? 0 } });
     } else if (f.getState) {
+      log("board get state");
       if (sub) snapshot();
       result(seq, 204);
     } else if (f.answer) {
@@ -230,7 +231,7 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
     const countChanged = next.length !== chats.length;
     chats = next;
     if (!sub) return;
-    if (countChanged) return snapshot(); // slots shifted: simplest correct thing is a fresh snapshot
+    if (countChanged) { log("snapshot", next.length); return snapshot(); } // slots shifted: simplest correct thing is a fresh snapshot
     const seen = new Set();
     for (const { c, slot } of visible()) {
       const a = toAgent(c, slot, sub.fields);
@@ -238,7 +239,7 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       seen.add(a.id);
       if (sent.get(a.id) !== json) { sent.set(a.id, json); send({ agentChanged: { agent: a } }); }
     }
-    for (const id of [...sent.keys()]) if (!seen.has(id)) { sent.delete(id); send({ agentRemoved: { id } }); }
+    for (const id of [...sent.keys()]) if (!seen.has(id)) { sent.delete(id); log("removed", id); send({ agentRemoved: { id } }); }
   }
 
   function ping() { if (welcomed) send({ seq: 0, ping: { timeMs: Date.now() } }); }
