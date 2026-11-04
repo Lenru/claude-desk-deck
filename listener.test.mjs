@@ -127,3 +127,45 @@ test("a TLS 1.2 client fails the handshake", async () => {
   assert.equal(c.text(), "");
   await r.l.close();
 });
+
+test("Hello with another board id plus an Answer in one write never reaches onAnswer", async () => {
+  const r = await rig2();
+  const ANS = pack(Frame.encode(Frame.fromObject({ seq: 2, answer: { agentId: "a", promptId: "p", key: "y" } })).finish());
+  const c = r.dial(r.good); c.sock.write(REQ);
+  await r.wait(() => c.text().includes("101"));
+  c.sock.write(Buffer.concat([HELLO("other"), ANS]));
+  await c.closed();
+  assert.equal(r.answers.length, 0);
+  await r.l.close();
+});
+
+test("an Answer before any Hello never reaches onAnswer", async () => {
+  const r = await rig2();
+  const ANS = pack(Frame.encode(Frame.fromObject({ seq: 2, answer: { agentId: "a", promptId: "p", key: "y" } })).finish());
+  const c = r.dial(r.good); c.sock.write(Buffer.concat([Buffer.from(REQ), ANS]));
+  await r.wait(() => c.text().includes("101"));
+  await new Promise(r => setTimeout(r, 150));
+  assert.equal(r.answers.length, 0);
+  c.sock.destroy(); await r.l.close();
+});
+
+async function rig2() {
+  const answers = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "decklis-"));
+  const pki = await loadPki(dir, ["pc.local", "127.0.0.1"]);
+  const boards = boardStore(path.join(dir, "boards.json"));
+  const l = await startListener({
+    pki, boards, port: 0, host: "127.0.0.1",
+    makeSession: (write, o) => session(write, { ...o, transport: "wifi", onAnswer: (...a) => { answers.push(a); return 204; } }),
+  });
+  const good = await boardCert(dir, "b1");
+  boards.put("b1", { serial: good.serialHex, hostsKey: pki.hostsKey });
+  const dial = c => {
+    const sock = tls.connect({ host: "127.0.0.1", port: l.port, ca: pki.caPem, cert: c.cert, key: c.key, minVersion: "TLSv1.3" });
+    const out = []; let ended = false;
+    sock.on("data", d => out.push(d)); sock.on("error", () => { ended = true; }); sock.on("close", () => { ended = true; });
+    return { sock, text: () => Buffer.concat(out).toString("latin1"), closed: () => new Promise(r => (ended ? r() : sock.once("close", r))) };
+  };
+  const wait = async f => { for (let i = 0; i < 150 && !f(); i++) await new Promise(r => setTimeout(r, 20)); };
+  return { l, good, dial, wait, answers };
+}

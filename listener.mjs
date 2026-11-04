@@ -29,20 +29,25 @@ export function startListener({ pki, boards, makeSession, port = 7341, host = "0
       if (end < 0 && buf.length <= HEAD_MAX) return;
       if (end < 0 || end + 4 > HEAD_MAX || !validHead(buf.subarray(0, end).toString("latin1"))) return socket.end(BAD);
       socket.setTimeout(0);
+      socket.setKeepAlive(true, 10000);
       socket.write(UPGRADE);
       const rest = buf.subarray(end + 4);
       s = makeSession(b => { if (socket.writable) socket.write(Buffer.from(b)); }, {
         boardId, socket,
-        onBoard: id => { if (id !== boardId) { log("wifi: board id mismatch"); socket.destroy(); } },
+        onBoard: id => { if (id !== boardId) { log("wifi: board id mismatch"); socket.destroy(); return false; } },
       });
       if (rest.length) s.feed(rest);
     });
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, host, () => resolve({
+    server.listen(port, host, () => {
+      server.off("error", reject);
+      server.on("error", e => log("wifi: listener error", e.message));
+      resolve({
       port: server.address().port,
       close: () => new Promise(r => { server.close(r); server.closeAllConnections?.(); }),
-    }));
+      });
+    });
   });
 }

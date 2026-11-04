@@ -183,6 +183,7 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
   let chats = [];
   let sent = new Map();     // agent id -> JSON of what the board has
   let boardId = "", deviceName = "";
+  let dead = false;         // onBoard refused this board: act on nothing more
   let net = null;           // last NetStatus
   let waiter = null;        // the one pending sendWifi: { seq, done }
   let outSeq = 0x1000;
@@ -209,12 +210,14 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
   }
 
   function onFrame(pb) {
+    if (dead) return;
     let f;
     try { f = Frame.toObject(Frame.decode(pb), { longs: Number, defaults: false }); } catch { return; }
     const seq = f.seq ?? 0;
     if (f.hello) {
       welcomed = true; sub = null; log("board hello");
-      boardId = f.hello.boardId || ""; onBoard(boardId);
+      boardId = f.hello.boardId || "";
+      if (onBoard(boardId) === false) { dead = true; return; }
       deviceName = clip(`${f.hello.type || "board"}-${boardId.slice(-6)}`, 40);
       send({ welcome: { protocol: 1, serverName: clip(serverName, 48), serverVersion: VERSION, deviceName, scope: 2, approved: true, certSerial: pairing?.certSerialFor(boardId) ?? "" } });
     } else if (!welcomed) {
@@ -367,7 +370,7 @@ async function main() {
 
   setInterval(() => { sweep(); refresh(); }, 1000);
 
-  let pairing = null; // stays null if the listener cannot start: USB only
+  let pairing = null; // stays null only if the PKI cannot load; a bind failure still allows USB pairing
   try {
     const dir = path.join(os.homedir(), ".desk-deck"), boards = boardStore();
     const pki = await loadPki(dir, lanHosts());
@@ -394,7 +397,7 @@ async function main() {
     });
     log(`wifi: listening on ${l.port}`);
   } catch (e) {
-    console.error("wifi: listener off, USB only:", e.message);
+    console.error("wifi: listener off (USB pairing still works, Wi-Fi is off):", e.message);
   }
 
   const connect = async () => {
