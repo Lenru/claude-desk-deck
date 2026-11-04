@@ -24,6 +24,8 @@ import { newPending, answerPending } from "./prompts.mjs";
 import { startHookServer } from "./hookserver.mjs";
 import { startUsage } from "./usage.mjs";
 import { boardStore } from "./boards.mjs";
+import { loadPki, lanHosts, signCsr } from "./pki.mjs";
+import { startListener } from "./listener.mjs";
 import { runWifi, ttyAsk } from "./wifi-cli.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -334,18 +336,22 @@ async function main() {
     return;
   }
 
-  // cur is the live board session, if any
-  let cur = null, counter = 0;
+  // every live board session, USB and Wi-Fi
+  const sessions = new Set();
+  let counter = 0;
   const stamp = Date.now().toString(36).slice(-4); // ids stay unique across bridge restarts
   const nextId = () => "d" + stamp + (++counter).toString(36);
   const usage = startUsage({ onChange: () => refresh(), log });
   // Usage tiles go first, so they sit right under any chat that needs you.
-  const refresh = () => { try { cur?.update(withPending([...usage.list(), ...readChats()], registry.list())); } catch (e) { console.error("reading chats failed:", e.message); } };
+  const refresh = () => { try { { const list = withPending([...usage.list(), ...readChats()], registry.list()); for (const s of sessions) s.update(list); }; } catch (e) { console.error("reading chats failed:", e.message); } };
   const registry = pendingRegistry({ nextId, refresh });
   usage.poll();
 
   try {
-    await startHookServer({ isReady: () => !!cur?.ready(), onPrompt: registry.add, onWifi: async body => (cur?.ready() && cur.transport === "usb" ? cur.sendWifi(body) : { ok: false, state: "NO_USB" }) });
+    await startHookServer({ isReady: () => [...sessions].some(s => s.ready()), onPrompt: registry.add, onWifi: async body => {
+      const usb = [...sessions].find(s => s.transport === "usb" && s.ready());
+      return usb ? usb.sendWifi(body) : { ok: false, state: "NO_USB" };
+    } });
   } catch (e) {
     console.error("hook server failed, running view-only:", e.message);
   }
@@ -359,6 +365,38 @@ async function main() {
     }
   };
 
+  setInterval(() => { sweep(); refresh(); }, 1000);
+
+  let pairing = null; // stays null if the listener cannot start: USB only
+  try {
+    const dir = path.join(os.homedir(), ".desk-deck"), boards = boardStore();
+    const pki = await loadPki(dir, lanHosts());
+    if (pki.regenerated) boards.forget();
+    pairing = {
+      certSerialFor: id => { const r = boards.get(id); return r && r.hostsKey === pki.hostsKey ? r.serial : ""; },
+      async issue(id, csr, deviceName) {
+        const { certDer, serialHex } = await signCsr(dir, csr, id);
+        boards.put(id, { serial: serialHex, hostsKey: pki.hostsKey });
+        return { cert: certDer, ca: pki.caDer, hosts: pki.hosts, port: 7341, serverFingerprint: pki.fingerprint, deviceName, certSerial: serialHex };
+      },
+    };
+    const l = await startListener({
+      pki, boards, port: 7341,
+      makeSession: (write, { socket, onBoard }) => {
+        const s = session(write, { transport: "wifi", pairing, onBoard, onAnswer: registry.answer });
+        sessions.add(s);
+        log("wifi: board connected");
+        const ping = setInterval(s.ping, 5000);
+        socket.on("close", () => { sessions.delete(s); clearInterval(ping); log("wifi: board left"); });
+        refresh();
+        return s;
+      },
+    });
+    log(`wifi: listening on ${l.port}`);
+  } catch (e) {
+    console.error("wifi: listener off, USB only:", e.message);
+  }
+
   const connect = async () => {
     let portPath = opt("--port");
     if (!portPath) {
@@ -368,18 +406,18 @@ async function main() {
     if (!portPath) { console.log("no board on USB yet; looking again in 3s"); return setTimeout(connect, 3000); }
 
     const port = new SerialPort({ path: portPath, baudRate: 115200 });
-    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer: registry.answer });
-    cur = s;
+    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer: registry.answer, pairing });
+    sessions.add(s);
     let timers = [];
     port.on("open", () => {
       console.log(`connected to ${portPath}`);
       refresh();
-      timers = [setInterval(() => { sweep(); refresh(); }, 1000), setInterval(s.ping, 5000)];
+      timers = [setInterval(s.ping, 5000)];
     });
     port.on("data", s.feed);
     // a failed open (a flasher has the port) emits error and never close
     port.on("error", e => { console.error(`${portPath}: ${e.message}`); if (!port.isOpen) setTimeout(connect, 3000); });
-    port.on("close", () => { if (cur === s) cur = null; timers.forEach(clearInterval); console.log("board unplugged; looking again in 3s"); setTimeout(connect, 3000); });
+    port.on("close", () => { sessions.delete(s); timers.forEach(clearInterval); console.log("board unplugged; looking again in 3s"); setTimeout(connect, 3000); });
   };
   connect();
 }
