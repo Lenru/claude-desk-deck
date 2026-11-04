@@ -171,11 +171,16 @@ export function withPending(chats, pendings) {
 }
 
 // One conversation with one board. write(bytes) sends to it.
-export function session(write, { serverName = os.hostname(), onAnswer = () => 501 } = {}) {
+export function session(write, { serverName = os.hostname(), onAnswer = () => 501, transport = "usb", pairing = null, onBoard = () => {} } = {}) {
   let sub = null;           // { first, count, fields } once the board subscribes
   let welcomed = false;
   let chats = [];
   let sent = new Map();     // agent id -> JSON of what the board has
+  let boardId = "", deviceName = "";
+  let net = null;           // last NetStatus
+  let waiter = null;        // the one pending sendWifi: { seq, done }
+  let outSeq = 0x1000;
+  const WIFI = { 5: "CONNECTED", 6: "WRONG_PASSWORD", 7: "NO_NETWORK", 8: "FAILED", 9: "DECK_UNREACHABLE" };
 
   const send = obj => write(pack(Frame.encode(Frame.fromObject(obj)).finish()));
   const result = (seq, code, error = "") => send({ seq, result: { code, error: clip(error, 96) } });
@@ -203,8 +208,9 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
     const seq = f.seq ?? 0;
     if (f.hello) {
       welcomed = true; sub = null; log("board hello");
-      const name = clip(`${f.hello.type || "board"}-${(f.hello.boardId || "").slice(-6)}`, 40);
-      send({ welcome: { protocol: 1, serverName: clip(serverName, 48), serverVersion: VERSION, deviceName: name, scope: 2, approved: true } });
+      boardId = f.hello.boardId || ""; onBoard(boardId);
+      deviceName = clip(`${f.hello.type || "board"}-${boardId.slice(-6)}`, 40);
+      send({ welcome: { protocol: 1, serverName: clip(serverName, 48), serverVersion: VERSION, deviceName, scope: 2, approved: true, certSerial: pairing?.certSerialFor(boardId) ?? "" } });
     } else if (!welcomed) {
       return; // Hello must come first
     } else if (f.subscribe) {
@@ -221,6 +227,20 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       try { code = onAnswer(f.answer.agentId, f.answer.promptId, f.answer.key); } catch { code = 500; }
       log("board answer", f.answer.agentId, f.answer.promptId, f.answer.key, "->", code);
       result(seq, code);
+    } else if (f.certRequest) {
+      const csr = f.certRequest.csr;
+      if (transport !== "usb" || !pairing) return result(seq, 403, "pair over USB");
+      if (!csr || csr.length > 600) return result(seq, 400, "bad csr");
+      Promise.resolve().then(() => pairing.issue(boardId, Buffer.from(csr), deviceName))
+        .then(c => { log("board paired", c.certSerial); send({ seq, certIssued: c }); })
+        .catch(() => result(seq, 400, "pairing failed"));
+    } else if (f.wifiConfig) {
+      result(seq, 403, "USB only");
+    } else if (f.netStatus) {
+      net = f.netStatus;
+      waiter?.done(net);
+    } else if (f.result) {
+      if (waiter && seq === waiter.seq && f.result.code !== 204) waiter.done(null);
     } else if (f.listHats) {
       send({ seq, hatList: {} });
     } else if (f.listAccounts) {
@@ -250,7 +270,23 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
 
   const ready = () => welcomed && !!sub;
 
-  return { feed: reader(onFrame), update, ping, ready };
+  // Password lives only in this call's frame; resolves with the board's Wi-Fi outcome.
+  function sendWifi({ ssid, password }, timeoutMs = 30_000) {
+    if (transport !== "usb") throw new Error("Wi-Fi is set over USB only");
+    return new Promise(resolve => {
+      const seq = ++outSeq;
+      const finish = r => { clearTimeout(timer); waiter = null; resolve(r); };
+      const timer = setTimeout(() => finish({ ok: false, state: "TIMEOUT" }), timeoutMs);
+      waiter = { seq, done: n => {
+        if (!n) return finish({ ok: false, state: "REFUSED" });
+        if (n.wifi === 5 || (n.wifi === 3 && n.ip)) finish({ ok: true, state: "CONNECTED", ip: n.ip });
+        else if (WIFI[n.wifi]) finish({ ok: false, state: WIFI[n.wifi] });
+      } };
+      send({ seq, wifiConfig: { ssid, password, forget: false } });
+    });
+  }
+
+  return { feed: reader(onFrame), update, ping, ready, sendWifi, transport, get boardId() { return boardId; }, get net() { return net; } };
 }
 
 // ---------------- CLI ----------------

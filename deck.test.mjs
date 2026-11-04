@@ -346,3 +346,83 @@ test("order: usage (locked, in account order), needs you, working, hungry, aslee
   ];
   assert.deepEqual(withPending(chats, []).map(x => x.id), ["usage-claude", "usage-work", "ask", "new-run", "old-run", "hungry", "new-idle", "old-idle"]);
 });
+
+function wifiBoard(opts = {}) {
+  const frames = [];
+  const s = session(bytes => reader(pb => frames.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes), opts);
+  const say = obj => s.feed(pack(Frame.encode(Frame.fromObject(obj)).finish()));
+  say(hello); frames.length = 0;
+  return { s, say, frames };
+}
+const issued = { cert: Buffer.from("c"), ca: Buffer.from("a"), hosts: ["h.local"], port: 7443, serverFingerprint: Buffer.from("f"), deviceName: "dev", certSerial: "ab12" };
+const pairingOk = { certSerialFor: () => "ab12", issue: async () => issued };
+const later = () => new Promise(r => setTimeout(r, 5));
+
+test("welcome carries certSerial from pairing, empty without it", () => {
+  const withP = frames => frames.find(f => f.welcome).welcome.certSerial;
+  const a = [], sa = session(bytes => reader(pb => a.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes), { pairing: pairingOk });
+  sa.feed(pack(Frame.encode(Frame.fromObject(hello)).finish()));
+  assert.equal(withP(a), "ab12");
+  const b = wifiBoard(); b.say(hello);
+  assert.equal(b.frames[0].welcome.certSerial ?? "", "");
+});
+
+test("certRequest on USB returns certIssued with the same seq", async () => {
+  let args;
+  const b = wifiBoard({ pairing: { ...pairingOk, issue: async (...a) => { args = a; return issued; } } });
+  b.say({ seq: 7, certRequest: { csr: Buffer.from("csr") } });
+  await later();
+  assert.equal(b.frames[0].seq, 7);
+  assert.equal(b.frames[0].certIssued.certSerial, "ab12");
+  assert.equal(b.frames[0].certIssued.port, 7443);
+  assert.deepEqual(args.slice(1, 2).map(x => x.toString()), ["csr"]);
+  assert.equal(args[2], "t4s3-panel-3fa9c1");
+});
+
+test("certRequest over wifi, oversized, or failing issue: 403 / 400 / 400 and session lives", async () => {
+  const w = wifiBoard({ pairing: pairingOk, transport: "wifi" });
+  w.say({ seq: 1, certRequest: { csr: Buffer.from("x") } });
+  assert.equal(w.frames[0].result.code, 403);
+  const b = wifiBoard({ pairing: pairingOk });
+  b.say({ seq: 2, certRequest: { csr: Buffer.alloc(601) } });
+  assert.equal(b.frames[0].result.code, 400);
+  const c = wifiBoard({ pairing: { ...pairingOk, issue: async () => { throw new Error("no"); } } });
+  c.say({ seq: 3, certRequest: { csr: Buffer.from("x") } });
+  await later();
+  c.say({ seq: 4, ping: { timeMs: 9 } });
+  assert.equal(c.frames[0].result.code, 400);
+  assert.equal(c.frames[1].pong.timeMs, 9);
+});
+
+test("sendWifi: 204 then JOINING then CONNECTED resolves ok with ip; password only in the wifiConfig frame", async () => {
+  const written = [];
+  const frames = [];
+  const s = session(bytes => { written.push(Buffer.from(bytes)); reader(pb => frames.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes); }, {});
+  const say = obj => s.feed(pack(Frame.encode(Frame.fromObject(obj)).finish()));
+  say(hello); frames.length = 0; written.length = 0;
+  const p = s.sendWifi({ ssid: "home", password: "hunter2-secret" });
+  const cfg = frames[0];
+  assert.equal(cfg.wifiConfig.ssid, "home");
+  say({ seq: cfg.seq, result: { code: 204 } });
+  say({ netStatus: { wifi: 4 } });
+  say({ netStatus: { wifi: 5, ssid: "home", ip: "10.0.0.5" } });
+  assert.deepEqual(await p, { ok: true, state: "CONNECTED", ip: "10.0.0.5" });
+  const has = b => b.includes(Buffer.from("hunter2-secret"));
+  assert.deepEqual(written.map(has), [true]);
+});
+
+test("sendWifi: WRONG_PASSWORD, REFUSED, TIMEOUT, and USB-only", async () => {
+  const a = wifiBoard();
+  const pa = a.s.sendWifi({ ssid: "h", password: "p" });
+  a.say({ seq: a.frames[0].seq, result: { code: 204 } });
+  a.say({ netStatus: { wifi: 6 } });
+  assert.equal((await pa).state, "WRONG_PASSWORD");
+  const b = wifiBoard();
+  const pb = b.s.sendWifi({ ssid: "h", password: "p" });
+  b.say({ seq: b.frames[0].seq, result: { code: 501 } });
+  assert.deepEqual(await pb, { ok: false, state: "REFUSED" });
+  const c = wifiBoard();
+  assert.deepEqual(await c.s.sendWifi({ ssid: "h", password: "p" }, 50), { ok: false, state: "TIMEOUT" });
+  const w = wifiBoard({ transport: "wifi" });
+  await assert.rejects(async () => w.s.sendWifi({ ssid: "h", password: "p" }));
+});
