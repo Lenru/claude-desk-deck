@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { crc16, pack, reader, cobsEncode, cobsDecode } from "./frame.mjs";
-import { session, clip, withPending, pendingRegistry, answeredElsewhere, makePairing } from "./deck.mjs";
+import { session, clip, withPending, pendingRegistry, answeredElsewhere, makePairing, openInVscode } from "./deck.mjs";
 import { boardStore } from "./boards.mjs";
 import os from "node:os";
 import fs from "node:fs";
@@ -330,6 +330,18 @@ test("onAnswer that throws gives result 500 and the session keeps working", () =
   say({ seq: 4, ping: { timeMs: 1 } });
   assert.equal(frames[0].result.code, 500);
   assert.equal(frames[1].pong.timeMs, 1);
+});
+
+test("focus opens that chat in VS Code; an unknown id gets 404", () => {
+  const opened = [], chats = [{ id: "abcd1234", sessionId: "abcd1234-0000-4000-8000-000000000000" }];
+  assert.equal(openInVscode("abcd1234", { chats, open: u => opened.push(u) }), 204);
+  assert.equal(openInVscode("nope0000", { chats, open: u => opened.push(u) }), 404);
+  assert.deepEqual(opened, ["vscode://anthropic.claude-code/open?session=abcd1234-0000-4000-8000-000000000000"]);
+  const frames = [], s = session(bytes => reader(pb => frames.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes), { onFocus: id => id === "abcd1234" ? 204 : 404 });
+  const say = obj => s.feed(pack(Frame.encode(Frame.fromObject(obj)).finish()));
+  say(hello); frames.length = 0;
+  say({ seq: 5, focus: { agentId: "abcd1234" } });
+  assert.equal(frames[0].result.code, 204);
 });
 
 test("brand hats: Acme teal, WM red, Globex purple (the deck rings the tile in it)", () => {

@@ -53,7 +53,8 @@ VS Code as usual: whichever comes first wins, and the other side clears.
   are untouched.
 - Bridge off or board unplugged: the hook steps aside in under half a second.
 - The hook path is absolute. Uninstall before moving this folder, then install again.
-- Focus and interrupt still say "not on Windows yet".
+- Focus brings VS Code forward with that chat open (at the desk; from bed it changes nothing
+  you can see). Interrupt still says "not on Windows yet".
 
 ## On Wi-Fi
 

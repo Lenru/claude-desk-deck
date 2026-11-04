@@ -171,6 +171,7 @@ export function parse(text, mtimeMs, now = Date.now(), known = {}) {
 
   return {
     id: sessionId.slice(0, 8),
+    sessionId,
     title: name,
     status,
     statusSinceMs: stateTs,

@@ -10,13 +10,14 @@
 //   node deck.mjs --forget-board  unpair every board
 //
 // Scope is ACT: the board shows everything and can answer permission,
-// question and plan prompts (hookserver.mjs + prompts.mjs). Its focus /
-// interrupt buttons still get a polite 501.
+// question and plan prompts (hookserver.mjs + prompts.mjs). Focus opens the
+// chat in VS Code; interrupt still gets a polite 501.
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
 import protobuf from "protobufjs";
 import { pack, reader } from "./frame.mjs";
 import { readChats, tail } from "./chats.mjs";
@@ -188,7 +189,7 @@ export function makePairing({ dir, pki, boards, signCsr, onIssued = () => {} }) 
   };
 }
 
-export function session(write, { serverName = os.hostname(), onAnswer = () => 501, transport = "usb", pairing = null, onBoard = () => {} } = {}) {
+export function session(write, { serverName = os.hostname(), onAnswer = () => 501, onFocus = () => 501, transport = "usb", pairing = null, onBoard = () => {} } = {}) {
   let sub = null;           // { first, count, fields } once the board subscribes
   let welcomed = false;
   let chats = [];
@@ -246,6 +247,11 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       let code;
       try { code = onAnswer(f.answer.agentId, f.answer.promptId, f.answer.key); } catch { code = 500; }
       log("board answer", f.answer.agentId, f.answer.promptId, f.answer.key, "->", code);
+      result(seq, code);
+    } else if (f.focus) {
+      let code;
+      try { code = onFocus(f.focus.agentId); } catch { code = 500; }
+      log("board focus", f.focus.agentId, "->", code);
       result(seq, code);
     } else if (f.certRequest) {
       const csr = f.certRequest.csr;
@@ -326,6 +332,14 @@ function printBoard(chats) {
   if (!chats.length) console.log("  no chats in the last 2 hours");
 }
 
+// Focus on the deck: bring VS Code forward with that chat open (the extension's own /open link).
+export function openInVscode(agentId, { chats = readChats(), open = url => spawn("cmd", ["/c", "start", "", url], { detached: true, stdio: "ignore", windowsHide: true }).unref() } = {}) {
+  const c = chats.find(c => c.id === agentId && c.sessionId);
+  if (!c) return 404;
+  open(`vscode://anthropic.claude-code/open?session=${c.sessionId}`);
+  return 204;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
@@ -360,6 +374,7 @@ async function main() {
   // Usage tiles go first, so they sit right under any chat that needs you.
   const refresh = () => { try { { const list = withPending([...usage.list(), ...readChats()], registry.list()); for (const s of sessions) s.update(list); }; } catch (e) { console.error("reading chats failed:", e.message); } };
   const registry = pendingRegistry({ nextId, refresh });
+  const onFocus = openInVscode;
   usage.poll();
 
   try {
@@ -395,7 +410,7 @@ async function main() {
     const l = await startListener({
       pki, boards, port: 7341,
       makeSession: (write, { socket, onBoard }) => {
-        const s = session(write, { transport: "wifi", pairing, onBoard, onAnswer: registry.answer });
+        const s = session(write, { transport: "wifi", pairing, onBoard, onAnswer: registry.answer, onFocus });
         sessions.add(s); socks.set(s, socket);
         log("wifi: board connected");
         const ping = setInterval(s.ping, 5000);
@@ -418,7 +433,7 @@ async function main() {
     if (!portPath) { console.log("no board on USB yet; looking again in 3s"); return setTimeout(connect, 3000); }
 
     const port = new SerialPort({ path: portPath, baudRate: 115200 });
-    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer: registry.answer, pairing });
+    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer: registry.answer, onFocus, pairing });
     sessions.add(s);
     let timers = [];
     port.on("open", () => {
