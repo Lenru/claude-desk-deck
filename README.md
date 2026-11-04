@@ -55,6 +55,30 @@ VS Code as usual: whichever comes first wins, and the other side clears.
 - The hook path is absolute. Uninstall before moving this folder, then install again.
 - Focus and interrupt still say "not on Windows yet".
 
+## On Wi-Fi
+
+Unplug the deck from the PC and plug it into any USB-C charger in the house: it finds
+the bridge over home Wi-Fi and shows the same screen. Plug it back into the PC and it
+goes back to the cable by itself. The PC has to be on (the chats run there).
+
+Once, with the deck on the PC's USB and the bridge running:
+
+1. Pairing is automatic: the bridge log (`deck.out`) says `board paired`.
+2. Mark the PC's network Private, or Windows blocks the deck: Start > Settings >
+   Network & Internet > Ethernet > click the network name > Network profile: Private.
+3. Give the deck the Wi-Fi: `node deck.mjs --wifi`, type the network name and the
+   password (it does not show). It prints `joined <name> (<address>)`.
+4. The first time the deck connects, Windows may ask whether Node.js may accept
+   connections: tick Private networks, click Allow access.
+
+- Only a deck this bridge paired can connect: TLS 1.3, its own certificate, port 7341.
+  The keys live in `~/.desk-deck/`, never in this folder.
+- The password goes to the deck over the cable and nowhere else: not saved, not logged.
+- `node deck.mjs --forget-board` unpairs; the deck pairs again next time it is on USB.
+- If the PC's address changes the deck pairs again on its next USB visit. A DHCP
+  reservation for the PC on the router avoids that (optional).
+- The deck says "pair again over USB": plug it into the PC for a few seconds.
+
 ## Starts by itself
 
 A logon task, `DeskDeck`, runs `start.vbs` (the bridge, no window, output in `deck.out`).
