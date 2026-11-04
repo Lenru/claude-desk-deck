@@ -20,6 +20,7 @@ import { pack, reader } from "./frame.mjs";
 import { readChats, tail } from "./chats.mjs";
 import { newPending, answerPending } from "./prompts.mjs";
 import { startHookServer } from "./hookserver.mjs";
+import { startUsage } from "./usage.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
@@ -52,7 +53,7 @@ export function toAgent(c, slot, fields) {
     context: c.context.used ? c.context : undefined,
     unseen: c.unseen,
     hat: c.hat ? { shape: c.hat.shape, color: c.hat.color, automatic: true } : undefined,
-    activity: c.tool ? { tool: clip(c.tool, 24), detail: clip(c.detail, 128) } : undefined,
+    activity: c.tool || c.detail ? { tool: clip(c.tool, 24), detail: clip(c.detail, 128) } : undefined, // an idle detail: a usage tile's numbers
   });
   if (fields & CARD) Object.assign(a, {
     aiTitle: clip(c.title, 96),
@@ -284,8 +285,11 @@ async function main() {
   let cur = null, counter = 0;
   const stamp = Date.now().toString(36).slice(-4); // ids stay unique across bridge restarts
   const nextId = () => "d" + stamp + (++counter).toString(36);
-  const refresh = () => { try { cur?.update(withPending(readChats(), registry.list())); } catch (e) { console.error("reading chats failed:", e.message); } };
+  const usage = startUsage({ onChange: () => refresh() });
+  // Usage tiles go first, so they sit right under any chat that needs you.
+  const refresh = () => { try { cur?.update(withPending([...usage.list(), ...readChats()], registry.list())); } catch (e) { console.error("reading chats failed:", e.message); } };
   const registry = pendingRegistry({ nextId, refresh });
+  usage.poll();
 
   try {
     await startHookServer({ isReady: () => !!cur?.ready(), onPrompt: registry.add });
