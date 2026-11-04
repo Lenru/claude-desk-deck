@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { startHookServer } from "./hookserver.mjs";
-import { runWifi } from "./wifi-cli.mjs";
+import { PassThrough } from "node:stream";
+import { runWifi, ttyAsk } from "./wifi-cli.mjs";
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "deckwifi-")), "sub", "hook.json");
 const PW = "hunter2-secret";
@@ -71,6 +72,49 @@ test("no onWifi: 501", async () => {
   const s = await startHookServer({ isReady: () => true, onPrompt: async () => null, file });
   const lines = [];
   await runWifi({ ask, file, out: l => lines.push(l) });
-  assert.deepEqual(lines, ["could not join: rejected"]); // call() rejects any non-200
+  assert.deepEqual(lines, ["bridge rejected the request (restart the bridge: node deck.mjs)"]); // call() rejects any non-200
   await s.close();
+});
+
+const pipe = () => { const i = new PassThrough(); i.isTTY = false; return { i, o: new PassThrough() }; };
+
+test("piped: both lines in one chunk", async () => {
+  const { i, o } = pipe(); const a = ttyAsk(i, o);
+  i.write("Home\r\nsecret\n");
+  assert.equal(await a("q1", {}), "Home");
+  assert.equal(await a("q2", { hidden: true }), "secret");
+});
+
+test("piped: last line without newline", async () => {
+  const { i, o } = pipe(); const a = ttyAsk(i, o);
+  i.end("Home\nsecret");
+  assert.equal(await a("q1", {}), "Home");
+  assert.equal(await a("q2", {}), "secret");
+});
+
+test("piped: early end rejects", async () => {
+  const { i, o } = pipe(); const a = ttyAsk(i, o);
+  i.end("Home\n");
+  assert.equal(await a("q1", {}), "Home");
+  await assert.rejects(a("q2", {}), /input ended/);
+});
+
+const fakeTty = () => { const i = new PassThrough(); i.isTTY = true; i.raw = null; i.setRawMode = v => { i.raw = v; }; return i; };
+
+test("tty: typed chars, backspace, Enter; hidden never echoes", async () => {
+  const i = fakeTty(), o = new PassThrough(); let echoed = "";
+  o.on("data", d => (echoed += d));
+  const p = ttyAsk(i, o)("pw", { hidden: true });
+  i.write("abx\x7fc\r");
+  assert.equal(await p, "abc");
+  assert.equal(i.raw, false);
+  assert.ok(!/[abc]/.test(echoed.replace("pw", "")));
+});
+
+test("tty: Ctrl+C rejects and restores raw mode", async () => {
+  const i = fakeTty(), o = new PassThrough();
+  const p = ttyAsk(i, o)("pw", { hidden: true });
+  i.write("a\x03");
+  await assert.rejects(p, /aborted/);
+  assert.equal(i.raw, false);
 });

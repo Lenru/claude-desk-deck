@@ -6,6 +6,8 @@
 //   node deck.mjs --port COM5
 //   node deck.mjs --dry      no board: print what the screen would show
 //   node deck.mjs --list     list serial ports
+//   node deck.mjs --wifi     give the deck its Wi-Fi (bridge running, deck on USB)
+//   node deck.mjs --forget-board  unpair every board
 //
 // Scope is ACT: the board shows everything and can answer permission,
 // question and plan prompts (hookserver.mjs + prompts.mjs). Its focus /

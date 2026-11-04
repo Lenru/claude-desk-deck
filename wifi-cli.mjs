@@ -18,31 +18,45 @@ export async function runWifi({ ask, file, out }) {
     if (result.ok && result.state === "CONNECTED") { out(`joined ${ssid} (${result.ip})`); return 0; }
     out(LINES[result.state] ?? `could not join: ${result.state}`);
   } catch (e) {
-    out(e.code === "ECONNREFUSED" ? "bridge not running" : `could not join: ${e.message}`);
+    out(e.code === "ECONNREFUSED" ? "bridge not running" : e.message === "rejected" ? "bridge rejected the request (restart the bridge: node deck.mjs)" : `could not join: ${e.message}`);
   }
   return 1;
 }
 
-// Raw mode on a TTY so the password never echoes; a pipe just reads a line so it can be scripted.
+// Raw mode on a TTY so the password never echoes; a pipe reads lines from one shared buffer so it can be scripted.
 export function ttyAsk(stdin = process.stdin, stdout = process.stdout) {
-  return (question, { hidden }) => new Promise((ok, no) => {
-    stdout.write(question + " ");
-    let buf = "";
-    if (!stdin.isTTY) {
-      stdin.setEncoding("utf8");
-      const onLine = d => { buf += d; const i = buf.indexOf("\n"); if (i >= 0) { stdin.off("data", onLine); stdin.pause(); ok(buf.slice(0, i).replace(/\r$/, "")); } };
-      return void stdin.on("data", onLine).resume();
-    }
-    stdin.setRawMode(true); stdin.setEncoding("utf8"); stdin.resume();
-    const done = () => { stdin.off("data", onKey); stdin.setRawMode(false); stdin.pause(); stdout.write("\n"); };
-    const onKey = d => {
-      for (const ch of d) {
-        if (ch === "\r" || ch === "\n") { done(); return ok(buf); }
-        if (ch === "\x03") { done(); return no(new Error("aborted")); }
-        if (ch === "\x7f" || ch === "\b") buf = buf.slice(0, -1);
-        else { buf += ch; if (!hidden) stdout.write(ch); }
-      }
+  let buf = "", ended = false, wake = null;
+  if (!stdin.isTTY) {
+    stdin.setEncoding("utf8");
+    stdin.on("data", d => { buf += d; wake?.(); });
+    stdin.on("end", () => { ended = true; wake?.(); });
+  }
+  const line = () => new Promise((ok, no) => {
+    const check = () => {
+      const i = buf.indexOf("\n");
+      if (i >= 0) { const l = buf.slice(0, i).replace(/\r$/, ""); buf = buf.slice(i + 1); wake = null; return ok(l); }
+      if (ended && buf) { const l = buf.replace(/\r$/, ""); buf = ""; wake = null; return ok(l); } // last line without a newline
+      if (ended) { wake = null; return no(new Error("input ended")); }
+      wake = check;
     };
-    stdin.on("data", onKey);
+    check();
   });
+  return (question, { hidden }) => {
+    stdout.write(question + " ");
+    if (!stdin.isTTY) return line();
+    return new Promise((ok, no) => {
+      let typed = "";
+      stdin.setRawMode(true); stdin.setEncoding("utf8"); stdin.resume();
+      const done = () => { stdin.off("data", onKey); stdin.setRawMode(false); stdin.pause(); stdout.write("\n"); };
+      const onKey = d => {
+        for (const ch of d) {
+          if (ch === "\r" || ch === "\n") { done(); return ok(typed); }
+          if (ch === "\x03") { done(); return no(new Error("aborted")); }
+          if (ch === "\x7f" || ch === "\b") typed = typed.slice(0, -1);
+          else { typed += ch; if (!hidden) stdout.write(ch); }
+        }
+      };
+      stdin.on("data", onKey);
+    });
+  };
 }
