@@ -83,5 +83,5 @@ Once, with the deck on the PC's USB and the bridge running:
 
 ## Starts by itself
 
-A logon task, `DeskDeck`, runs `start.vbs` (the bridge, no window, output in `deck.out`).
+A logon task, `DeskDeck`, runs `wscript.exe //B start.vbs` from this folder (the bridge, no window, output in `deck.out`; without `//B` it can hang).
 Remove it with `Unregister-ScheduledTask DeskDeck -Confirm:$false`.
