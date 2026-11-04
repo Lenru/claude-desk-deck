@@ -44,7 +44,7 @@ export function lookFor(title, sessionId, rows) {
 }
 
 export function applyLooks(chat, rows) {
-  if (!rows) return chat;
+  if (!rows?.length) return chat;
   const { body, hat } = lookFor(chat.title, chat.sessionId, rows);
   return { ...chat, hat, body };
 }
@@ -66,7 +66,9 @@ export function startLooks({ dir = path.join(os.homedir(), ".desk-deck"), interv
         body: JSON.stringify({ p_token: cfg.token }),
       });
       const data = res.status === 200 ? await res.json() : null;
+      // the RPC answers 200 [] to a wrong token and a real read is never empty
       if (!Array.isArray(data)) return fail(res.status);
+      if (!data.length) return fail("empty");
       failed = false;
       if (JSON.stringify(data) === JSON.stringify(rows)) return;
       rows = data;

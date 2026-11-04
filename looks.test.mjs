@@ -62,6 +62,7 @@ test("a deleted group row falls to the other row", () => {
 test("applyLooks", () => {
   const c = { title: "Globex · x", sessionId: "s", hat: null };
   assert.equal(applyLooks(c, null), c);
+  assert.equal(applyLooks(c, []), c);
   assert.deepEqual(applyLooks(c, seed).hat, { shape: "cap", color: "purple", rgb: "#A68BD8" });
 });
 
@@ -97,6 +98,16 @@ test("startLooks fetches, caches, notifies once, survives failures", async () =>
   assert.equal(lines.length, 1);
   assert.match(lines[0], /500/);
   assert.ok(!lines.join().includes(token));
+  f = async () => ({ status: 200, json: async () => seed });
+  await l.poll(); // success ends the failure streak
+  f = async () => ({ status: 200, json: async () => [] });
+  await l.poll(); await l.poll();
+  assert.deepEqual(l.rows(), seed);
+  assert.equal(changes, 1);
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /empty/);
+  assert.ok(!lines.join().includes(token));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "looks-cache.json"), "utf8")), seed);
   const offline = startLooks({ dir, intervalMs: 0, fetch: async () => { throw new TypeError("down"); }, log: () => {} });
   await offline.poll();
   assert.deepEqual(offline.rows(), seed);
