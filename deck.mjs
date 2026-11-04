@@ -21,6 +21,8 @@ import { readChats, tail } from "./chats.mjs";
 import { newPending, answerPending } from "./prompts.mjs";
 import { startHookServer } from "./hookserver.mjs";
 import { startUsage } from "./usage.mjs";
+import { boardStore } from "./boards.mjs";
+import { runWifi, ttyAsk } from "./wifi-cli.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
@@ -315,6 +317,15 @@ async function main() {
     return;
   }
 
+  if (args.includes("--wifi")) {
+    process.exitCode = await runWifi({ ask: ttyAsk(), file: path.join(os.homedir(), ".desk-deck", "hook.json"), out: console.log }).catch(() => 1);
+    return;
+  }
+  if (args.includes("--forget-board")) {
+    console.log(`forgot ${boardStore().forget()} board(s)`);
+    return;
+  }
+
   const { SerialPort } = await import("serialport");
   if (args.includes("--list")) {
     for (const p of await SerialPort.list()) console.log(p.path, p.vendorId ?? "", p.productId ?? "", p.manufacturer ?? "");
@@ -332,7 +343,7 @@ async function main() {
   usage.poll();
 
   try {
-    await startHookServer({ isReady: () => !!cur?.ready(), onPrompt: registry.add });
+    await startHookServer({ isReady: () => !!cur?.ready(), onPrompt: registry.add, onWifi: async body => (cur?.ready() && cur.transport === "usb" ? cur.sendWifi(body) : { ok: false, state: "NO_USB" }) });
   } catch (e) {
     console.error("hook server failed, running view-only:", e.message);
   }

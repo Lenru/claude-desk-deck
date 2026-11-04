@@ -22,6 +22,10 @@ export function boardStore(file = path.join(os.homedir(), ".desk-deck", "boards.
       return hit ? { boardId: hit[0], hostsKey: hit[1].hostsKey } : null;
     },
     put(id, rec) { const m = read(); m[id] = { serial: rec.serial, hostsKey: rec.hostsKey }; write(m); },
-    forget(id) { if (id === undefined) return write({}); const m = read(); delete m[id]; write(m); },
+    forget(id) {
+      const m = read(), n = Object.keys(m).length;
+      if (id === undefined) write({}); else { delete m[id]; write(m); }
+      return id === undefined ? n : n - Object.keys(m).length;
+    },
   };
 }

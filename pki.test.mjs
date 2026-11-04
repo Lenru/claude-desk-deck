@@ -124,3 +124,10 @@ test("boardStore refuses a corrupt file and leaves it untouched", () => {
   assert.throws(() => s.put("x", { serial: "1", hostsKey: "k" }));
   assert.equal(fs.readFileSync(file, "utf8"), "{not json");
 });
+
+test("boardStore.forget returns how many boards it removed", () => {
+  const s = boardStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "boards-")), "b.json"));
+  s.put("a", { serial: "1", hostsKey: "k" }); s.put("b", { serial: "2", hostsKey: "k" });
+  assert.equal(s.forget(), 2);
+  assert.equal(s.forget(), 0);
+});
