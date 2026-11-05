@@ -14,18 +14,25 @@ const TEN_YEARS = 10 * 365 * 24 * 3600 * 1000;
 const SKIP_NAME = /vEthernet|WSL|Hyper-V|Docker|VirtualBox|VMware|Loopback|Tailscale|Wintun|OpenVPN|ZeroTier|TAP/i;
 
 export function lanHosts(ifaces = os.networkInterfaces(), hostname = os.hostname()) {
-  const ips = [];
+  const ips = [], tailnet = [];
+  const cgnat = addr => { const [o1, o2] = addr.split(".").map(Number); return o1 === 100 && o2 >= 64 && o2 <= 127; };
   for (const [name, list] of Object.entries(ifaces)) {
+    // the PC's tailnet address goes last: the deck tries it only when the LAN ones fail (away from home)
+    if (/^Tailscale/i.test(name)) {
+      const a = (list ?? []).find(a => a.family === "IPv4" && cgnat(a.address));
+      if (a) tailnet.push(a.address);
+      continue;
+    }
     if (SKIP_NAME.test(name)) continue;
     for (const a of list ?? []) {
       if (a.family !== "IPv4" || a.internal) continue;
       const [o1, o2] = a.address.split(".").map(Number);
       if (o1 === 169 && o2 === 254) continue;
-      if (o1 === 100 && o2 >= 64 && o2 <= 127) continue; // CGNAT, Tailscale
+      if (cgnat(a.address)) continue; // CGNAT, Tailscale
       ips.push(a.address);
     }
   }
-  return [`${hostname}.local`, ...ips.slice(0, 3)];
+  return [`${hostname}.local`, ...ips.slice(0, 3 - tailnet.slice(0, 1).length), ...tailnet.slice(0, 1)];
 }
 
 export const hostsKey = hosts => [...hosts].sort().join(",");

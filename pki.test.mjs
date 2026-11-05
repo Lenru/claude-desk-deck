@@ -21,7 +21,7 @@ test("lanHosts keeps real adapters only, hostname first, max 4", () => {
     Loopback: [A("127.0.0.1", { internal: true })],
     Wifi: [A("169.254.1.2")],
   };
-  assert.deepEqual(lanHosts(ifaces, "pc"), ["pc.local", "10.0.0.50"]);
+  assert.deepEqual(lanHosts(ifaces, "pc"), ["pc.local", "10.0.0.50", "100.64.0.10"]);
   const many = { E: [1, 2, 3, 4, 5].map(i => A(`10.0.0.${i}`)) };
   assert.equal(lanHosts(many, "pc").length, 4);
 });
@@ -141,6 +141,14 @@ test("loadPki keeps the stored certificate when the host set has no IP yet", asy
   assert.equal(b.hostsKey, a.hostsKey);
   assert.deepEqual(b.fingerprint, a.fingerprint);
   assert.equal((await loadPki(tmp(), ["pc.local"])).keptOld, false);
+});
+
+test("lanHosts puts the Tailscale address last, still max 4", () => {
+  const ts = { Tailscale: [A("100.64.0.10")], Ethernet: [A("10.0.0.5")] };
+  assert.deepEqual(lanHosts(ts, "pc"), ["pc.local", "10.0.0.5", "100.64.0.10"]);
+  const many = { Tailscale: [A("100.64.0.9")], Ethernet: [A("10.0.0.5"), A("10.0.0.6"), A("10.0.0.7")] };
+  assert.deepEqual(lanHosts(many, "pc"), ["pc.local", "10.0.0.5", "10.0.0.6", "100.64.0.9"]);
+  assert.deepEqual(lanHosts({ Tailscale: [A("10.0.0.9")], Ethernet: [A("10.0.0.5")] }, "pc"), ["pc.local", "10.0.0.5"]);
 });
 
 test("lanHosts skips VPN and tap adapters", () => {
