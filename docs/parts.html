@@ -48,32 +48,22 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 <main>
   <header>
     <h1>Pocket deck parts</h1>
-    <p>T4-S3 + keyboard + mic + speaker. Tick things off as they arrive.</p>
+    <p>T4-S3 + a battery, in a printed case. Tick things off as they arrive.</p>
   </header>
 
   <section>
     <h2>Buy for the pocket deck</h2>
     <div class="list">
-      <label class="row"><input type="checkbox" id="p-cardkb"><span><span class="name"><a href="https://robotshop.com/products/m5stack-cardkb-mini-keyboard-programmable-unit-v11-mega8a">M5Stack CardKB V1.1</a></span><br><span class="why">The keyboard. Plugs into the side port next to BOOT/RST.</span></span><span class="price">~$10</span></label>
-      <label class="row"><input type="checkbox" id="p-cable"><span><span class="name"><a href="https://www.amazon.com/s?k=grove+to+qwiic+cable">Grove to Qwiic cable</a></span><br><span class="why">CardKB has a Grove plug, the board has Qwiic.</span></span><span class="price">~$3</span></label>
-      <label class="row"><input type="checkbox" id="p-mic"><span><span class="name"><a href="https://www.amazon.com/s?k=INMP441">INMP441 mic board</a></span><br><span class="why">The mic. None of the laptop parts were mics.</span></span><span class="price">~$3</span></label>
-      <label class="row"><input type="checkbox" id="p-amp"><span><span class="name"><a href="https://www.amazon.com/s?k=MAX98357A">MAX98357A amp</a></span><br><span class="why">Drives one speaker. Powered from the BAT pin.</span></span><span class="price">~$6</span></label>
-      <label class="row"><input type="checkbox" id="p-idc"><span><span class="name"><a href="https://www.amazon.com/s?k=1.27mm+2x15+IDC+ribbon+cable">1.27 mm 2×15 IDC ribbon cable</a></span><br><span class="why">Clips onto the board's header, so no soldering on the board.</span></span><span class="price">~$5</span></label>
-      <label class="row"><input type="checkbox" id="p-bat"><span><span class="name"><a href="https://www.amazon.com/s?k=lipo+battery+JST+GH+1.25mm+2+pin">LiPo battery, JST-GH 1.25 mm plug</a></span><br><span class="why">1000 mAh, about 6 × 34 × 50 mm. The red/black lead in the LilyGo box is the battery lead, so a battery with bare wires works too: join red to red, black to black.</span></span><span class="price">~$10</span></label>
-      <label class="row"><input type="checkbox" id="p-bat2"><span><span class="name"><a href="https://www.amazon.com/s?k=2000mah+lipo+battery+JST+GH+1.25mm+2+pin">Second LiPo battery, 2000 mAh</a></span><br><span class="why">About 8 × 50 × 60 mm. Buy both: the Wi-Fi project measures real battery life, then the pocket case is built around whichever one lasts your day.</span></span><span class="price">~$10</span></label>
+      <label class="row"><input type="checkbox" id="p-bat"><span><span class="name">LiPo battery, 3.7 V</span><br><span class="why">Not picked yet: its size comes from the case. Once the case is drawn, this line gets one exact battery with a direct link. Until then, don't buy one.</span></span><span class="price">~0</span></label>
     </div>
-    <div class="total"><span>Pocket build, about</span><b>$47</b></div>
   </section>
 
   <div class="warn"><b>Before the battery goes in:</b> check its red wire lines up with the + mark on the board. Cheap batteries sometimes come wired backwards, and that kills the board.</div>
 
   <section>
-    <h2>Optional: sound on the desk deck</h2>
-    <div class="list">
-      <label class="row"><input type="checkbox" id="p-amp2"><span><span class="name"><a href="https://www.amazon.com/s?k=MAX98357A">Second MAX98357A amp</a></span><br><span class="why">For the big X18 speaker in the desk case.</span></span><span class="price">~$6</span></label>
-    </div>
+    <h2>Not now: keyboard and voice</h2>
+    <p class="why">Dropped 2026-11-05. VS Code does not let anything outside it send a message into a chat (it can only fill the box), so a keyboard or a mic on the deck could not send anything. Don't buy the CardKB, its cable, the INMP441 mic, the MAX98357A amp or the ribbon cable.</p>
   </section>
-
   <section class="have">
     <h2>Already have</h2>
     <div class="list">

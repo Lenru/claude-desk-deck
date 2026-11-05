@@ -97,6 +97,22 @@ test("startUsage: Claude Code's saved copy is used first; no request while it is
   fs.rmSync(h, { recursive: true, force: true });
 });
 
+test("startUsage: a restart keeps the last good numbers, not Claude Code's older saved copy", async () => {
+  const h = home([[".claude", NOW + 3600_000]]);
+  withCache(h, NOW - 38 * 3600_000, reply(0, 52)); // Claude Code's copy, 38 hours old
+  const ok = startUsage({ accounts: [wm], home: h, fetchFn: async () => ({ status: 200, json: async () => reply(30, 61) }), now: () => NOW, intervalMs: 0 });
+  await ok.poll();
+  assert.deepEqual(ok.list().map(c => c.detail), ["5h 30% · wk 61%"]);
+  const rateLimited = async () => ({ status: 429, headers: new Headers({ "retry-after": "600" }), json: async () => ({}) });
+  const again = startUsage({ accounts: [wm], home: h, fetchFn: rateLimited, now: () => NOW + 60_000, intervalMs: 0 }); // the bridge restarted
+  await again.poll();
+  assert.deepEqual(again.list().map(c => c.detail), ["5h 30% · wk 61%"]);
+  assert.equal(again.list()[0].updatedAtMs, NOW); // and it says when they are from
+  const saved = fs.readFileSync(path.join(h, ".desk-deck", "usage-last.json"), "utf8");
+  assert.ok(!saved.includes("tok-")); // numbers only, never the login
+  fs.rmSync(h, { recursive: true, force: true });
+});
+
 test("startUsage: a 429's retry-after is honoured before asking again", async () => {
   const h = home([[".claude", NOW + 3600_000]]);
   let t = NOW, asked = 0;

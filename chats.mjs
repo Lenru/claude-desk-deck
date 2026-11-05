@@ -11,6 +11,7 @@ import path from "node:path";
 import os from "node:os";
 
 const PROJECTS = path.join(os.homedir(), ".claude", "projects");
+const SETTINGS = path.join(os.homedir(), ".claude", "settings.json");
 const ACTIVE_MS = 24 * 3600_000;  // a chat untouched for a day leaves the screen (transcripts cannot tell an open tab from a closed one)
 const STALE_MS = 10 * 60_000;     // "running" with no write for 10 min was abandoned mid-turn
 const UNSEEN_MS = 30 * 60_000;    // a finished reply stays "hungry" this long
@@ -199,10 +200,17 @@ function questionOf(i) {
   return { title: (q.header || "question") + more, detail: q.question ?? "", options: (q.options ?? []).map(o => o.label ?? String(o)) };
 }
 
-export function readChats(now = Date.now(), root = PROJECTS) {
+// Claude Code compacts a chat at autoCompactWindow tokens when that is set (Noah: 700k of the 1M window),
+// so the deck's context bar runs to that point: 100% is "about to compact", not the model's limit.
+function compactAt(file) {
+  try { const n = JSON.parse(fs.readFileSync(file, "utf8")).autoCompactWindow; return Number.isFinite(n) && n > 0 ? n : 0; } catch { return 0; }
+}
+
+export function readChats(now = Date.now(), root = PROJECTS, settings = SETTINGS) {
   const out = [];
   let dirs = [];
   try { dirs = fs.readdirSync(root); } catch { return out; }
+  const at = compactAt(settings);
   for (const d of dirs) {
     let names = [];
     try { names = fs.readdirSync(path.join(root, d)); } catch { continue; }
@@ -227,6 +235,7 @@ export function readChats(now = Date.now(), root = PROJECTS) {
       // time-based fields move even when the file doesn't
       if (chat.status === "running" && now - st.mtimeMs > STALE_MS) chat = { ...chat, status: "idle" };
       if (chat.status === "idle") chat = { ...chat, unseen: now - chat.statusSinceMs < UNSEEN_MS };
+      if (at) chat = { ...chat, context: { ...chat.context, window: at } };
       out.push(chat);
     }
   }

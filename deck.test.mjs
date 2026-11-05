@@ -11,7 +11,7 @@ import { session, clip, withPending, pendingRegistry, answeredElsewhere, makePai
 import { boardStore } from "./boards.mjs";
 import os from "node:os";
 import fs from "node:fs";
-import { parse, addLines, newTally, costOf } from "./chats.mjs";
+import { parse, addLines, newTally, costOf, readChats } from "./chats.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
@@ -220,6 +220,19 @@ const toolResult = (id = "t1") => line({ type: "user", message: { role: "user", 
 const done = line({ type: "assistant", message: { model: "claude-opus-5-5", stop_reason: "end_turn", content: [{ type: "text", text: "Done, Noah." }] } });
 const titled = line({ type: "custom-title", customTitle: "OS · agents deck build" });
 const NOW = Date.parse("2026-10-24T10:01:00Z");
+
+test("context runs to Claude Code's compact point (autoCompactWindow) when it is set", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deckctx-"));
+  fs.mkdirSync(path.join(dir, "projects", "p"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "projects", "p", "s.jsonl"), [titled, u("go"), toolUse("Read")].join("\n"));
+  const at = Date.now();
+  const settings = path.join(dir, "settings.json");
+  fs.writeFileSync(settings, JSON.stringify({ autoCompactWindow: 700_000 }));
+  assert.deepEqual(readChats(at, path.join(dir, "projects"), settings)[0].context, { used: 50_010, window: 700_000 });
+  fs.writeFileSync(settings, JSON.stringify({ model: "opus" })); // not set: the model's window, as before
+  assert.deepEqual(readChats(at, path.join(dir, "projects"), settings)[0].context, { used: 50_010, window: 200_000 });
+  assert.deepEqual(readChats(at, path.join(dir, "projects"), path.join(dir, "missing.json"))[0].context.window, 200_000);
+});
 
 test("chat state is read from how the transcript ends", () => {
   const working = parse([titled, u("build the bridge"), toolUse("Read")].join("\n"), NOW, NOW);

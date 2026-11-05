@@ -58,6 +58,11 @@ export function usageChat(acct, u, fetchedMs, now = Date.now(), timeZone) {
 
 export function startUsage({ accounts = ACCOUNTS, home = os.homedir(), fetchFn = fetch, now = Date.now, intervalMs = 5 * 60_000, onChange = () => {}, log = () => {} } = {}) {
   const last = new Map(); // account dir -> { u, at }
+  // The last good numbers survive a restart: without them a restart fell back to Claude Code's saved copy,
+  // which the VS Code extension rarely refreshes (38 hours old on 2026-11-05) while the endpoint answered 429.
+  const saved = path.join(home, ".desk-deck", "usage-last.json");
+  try { for (const [dir, v] of Object.entries(JSON.parse(fs.readFileSync(saved, "utf8")))) if (v?.at > 0 && v.u) last.set(dir, v); } catch {}
+  const save = () => { try { fs.mkdirSync(path.dirname(saved), { recursive: true }); fs.writeFileSync(saved, JSON.stringify(Object.fromEntries(last))); } catch {} };
   const heard = new Map(); // account dir -> last outcome, logged when it changes
   const note = (acct, what) => { if (heard.get(acct.dir) !== what) log("usage", acct.name, what); heard.set(acct.dir, what); };
   const waitUntil = new Map(); // account dir -> no request before this (a 429's retry-after)
@@ -84,6 +89,7 @@ export function startUsage({ accounts = ACCOUNTS, home = os.homedir(), fetchFn =
       if (r.status === 429) waitUntil.set(acct.dir, now() + (ra > 0 ? ra * 1000 : FRESH_MS) + 5_000);
       if (!u) return cached;
       last.set(acct.dir, { u, at: now() });
+      save();
       return true;
     } catch (e) { note(acct, "failed: " + e.message); return cached; }
   }
