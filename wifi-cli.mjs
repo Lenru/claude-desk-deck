@@ -8,6 +8,26 @@ const LINES = {
   NO_USB: "the deck is not on USB: plug it into this PC and try again",
 };
 
+// `deck.mjs --tailscale`: the auth key from the clipboard (pasting into a hidden prompt fails in VS Code's terminal).
+export async function runTailscale({ readKey, file, out }) {
+  const key = String((await readKey()) ?? "").trim();
+  if (!/^tskey-[A-Za-z0-9-]+$/.test(key)) { out("copy the key first (it starts with tskey-auth-), then run this again"); return 1; }
+  let hook;
+  try { hook = JSON.parse(fs.readFileSync(file, "utf8")); } catch { out("bridge not running"); return 1; }
+  try {
+    const { result } = await call(hook.port, hook.secret, "POST", "/tailscale", JSON.stringify({ authKey: key }), 15_000);
+    if (result.ok) { out("saved: the deck joins Tailscale the next time it is away from home"); return 0; }
+    out(result.state === "NO_USB" ? LINES.NO_USB
+      : result.code === 400 ? "the deck refused the key (it must start with tskey-)"
+      : result.code === 501 ? "this deck's firmware has no Tailscale: flash it first"
+      : result.code === 0 ? "the deck did not answer: try again"
+      : `the deck could not save it (${result.code})`);
+  } catch (e) {
+    out(e.code === "ECONNREFUSED" ? "bridge not running" : e.message === "rejected" ? "bridge rejected the request (restart the bridge: node deck.mjs)" : "could not reach the bridge");
+  }
+  return 1;
+}
+
 export async function runWifi({ ask, file, out }) {
   const ssid = await ask("Wi-Fi network name:", { hidden: false });
   const password = await ask("Password (not shown):", { hidden: true });

@@ -80,6 +80,33 @@ Once, with the deck on the PC's USB and the bridge running:
 - If the PC's address changes the deck pairs again on its next USB visit. A DHCP
   reservation for the PC on the router avoids that (optional).
 - The deck says "pair again over USB": plug it into the PC for a few seconds.
+- The deck remembers up to 4 networks (home, a phone's hotspot, ...): run `--wifi` once
+  for each. It joins whichever it finds, the last one that worked first.
+
+## Away from home
+
+Over a phone's hotspot the deck reaches the PC through Tailscale. The PC must be on
+Tailscale (it is: 100.64.0.10) and on; the deck tries the home addresses first and
+Tailscale only when they don't answer.
+
+Once, with the deck on the PC's USB and the bridge running:
+
+1. At [Tailscale keys](https://login.tailscale.com/admin/settings/keys): Generate auth key,
+   description `desk-deck`, Reusable off, Ephemeral off, 1 day. Click Copy.
+2. `node deck.mjs --tailscale`: it reads the key from the clipboard and clears it after.
+   It prints `saved`.
+3. On the phone: Settings > Personal Hotspot, Allow Others to Join on, **Maximize
+   Compatibility on** (the deck only sees 2.4 GHz). Give the deck the hotspot with
+   `node deck.mjs --wifi` (the name is the phone's name exactly, e.g. `MyiPhone`).
+4. The first time it is away the deck joins the tailnet (about 10 s) and drops the key.
+   At [Tailscale machines](https://login.tailscale.com/admin/machines), on `desk-deck`:
+   ⋯ > Disable key expiry, or it drops off in 180 days.
+
+- An iPhone only shows its hotspot to a new device while the Personal Hotspot screen is
+  open. If the deck says "network not found", open that screen, or turn the hotspot off
+  and on.
+- The key goes over the cable only and the deck forgets it once joined; the deck keeps
+  its own Tailscale identity after that.
 
 ## Starts by itself
 

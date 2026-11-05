@@ -442,6 +442,23 @@ test("sendWifi: WRONG_PASSWORD, REFUSED, TIMEOUT, and USB-only", async () => {
   await assert.rejects(async () => w.s.sendWifi({ ssid: "h", password: "p" }));
 });
 
+test("sendTailnet: the key goes in one tailnetConfig frame; 204 saved, other codes and silence fail; USB only", async () => {
+  const a = wifiBoard();
+  const pa = a.s.sendTailnet("tskey-auth-abc");
+  assert.equal(a.frames[0].tailnetConfig.authKey, "tskey-auth-abc");
+  a.say({ seq: a.frames[0].seq, result: { code: 204 } });
+  assert.deepEqual(await pa, { ok: true, code: 204 });
+  const b = wifiBoard();
+  const pb = b.s.sendTailnet("tskey-auth-abc");
+  b.say({ seq: b.frames[0].seq, result: { code: 501 } });
+  assert.deepEqual(await pb, { ok: false, code: 501 });
+  assert.deepEqual(await wifiBoard().s.sendTailnet("tskey-auth-abc", 50), { ok: false, code: 0 });
+  await assert.rejects(async () => wifiBoard({ transport: "wifi" }).s.sendTailnet("tskey-auth-abc"));
+  const c = wifiBoard();
+  c.say({ seq: 7, tailnetConfig: { authKey: "tskey-auth-x" } }); // never from a board
+  assert.equal(c.frames[0].result.code, 403);
+});
+
 test("sendWifi: a second overlapping call is BUSY and the first still resolves", async () => {
   const b = wifiBoard();
   const p1 = b.s.sendWifi({ ssid: "h", password: "p" }, 500);

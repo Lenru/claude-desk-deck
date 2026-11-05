@@ -17,7 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import protobuf from "protobufjs";
 import { pack, reader } from "./frame.mjs";
 import { readChats, tail } from "./chats.mjs";
@@ -26,7 +26,7 @@ import { newPending, answerPending } from "./prompts.mjs";
 import { startHookServer } from "./hookserver.mjs";
 import { startUsage } from "./usage.mjs";
 import { boardStore } from "./boards.mjs";
-import { runWifi, ttyAsk } from "./wifi-cli.mjs";
+import { runTailscale, runWifi, ttyAsk } from "./wifi-cli.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
@@ -263,13 +263,14 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       Promise.resolve().then(() => pairing.issue(boardId, Buffer.from(csr), deviceName))
         .then(c => { log("board paired", c.certSerial); send({ seq, certIssued: c }); })
         .catch(() => result(seq, 400, "pairing failed"));
-    } else if (f.wifiConfig) {
+    } else if (f.wifiConfig || f.tailnetConfig) {
       result(seq, 403, "USB only");
     } else if (f.netStatus) {
       net = f.netStatus;
       waiter?.done(net);
     } else if (f.result) {
       if (waiter && seq === waiter.seq) { if (f.result.code !== 204) waiter.done(null); else waiter.acked = true; }
+      if (tsWaiter && seq === tsWaiter.seq) tsWaiter.done(f.result.code ?? 0);
     } else if (f.listHats) {
       send({ seq, hatList: {} });
     } else if (f.listAccounts) {
@@ -317,7 +318,19 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
     });
   }
 
-  return { feed: reader(onFrame), update, ping, ready, sendWifi, transport, get boardId() { return boardId; }, get net() { return net; } };
+  // The Tailscale auth key, like the password: only in this call's frame. Resolves with the board's Result code (0: no answer).
+  let tsWaiter = null;
+  function sendTailnet(authKey, timeoutMs = 5_000) {
+    if (transport !== "usb") throw new Error("Tailscale is set over USB only");
+    return new Promise(resolve => {
+      const seq = ++outSeq;
+      const timer = setTimeout(() => me.done(0), timeoutMs);
+      const me = tsWaiter = { seq, done: code => { clearTimeout(timer); if (tsWaiter === me) tsWaiter = null; resolve({ ok: code === 204, code }); } };
+      send({ seq, tailnetConfig: { authKey } });
+    });
+  }
+
+  return { feed: reader(onFrame), update, ping, ready, sendWifi, sendTailnet, transport, get boardId() { return boardId; }, get net() { return net; } };
 }
 
 // ---------------- CLI ----------------
@@ -356,6 +369,14 @@ async function main() {
     process.exitCode = await runWifi({ ask: ttyAsk(), file: path.join(os.homedir(), ".desk-deck", "hook.json"), out: console.log }).catch(() => 1);
     return;
   }
+  if (args.includes("--tailscale")) {
+    const ps = cmd => execFileSync("powershell.exe", ["-NoProfile", "-Command", cmd], { encoding: "utf8" });
+    // the key is read from the clipboard and the clipboard cleared after, so it never sits on screen or in a log
+    const readKey = async () => { try { return ps("Get-Clipboard"); } catch { return ""; } };
+    process.exitCode = await runTailscale({ readKey, file: path.join(os.homedir(), ".desk-deck", "hook.json"), out: console.log }).catch(() => 1);
+    if (process.exitCode === 0) try { ps("Set-Clipboard -Value ' '"); } catch {}
+    return;
+  }
   if (args.includes("--forget-board")) {
     console.log(`forgot ${boardStore().forget()} board(s)`);
     return;
@@ -385,6 +406,9 @@ async function main() {
     await startHookServer({ isReady: () => [...sessions].some(s => s.ready()), onPrompt: registry.add, onWifi: async body => {
       const usb = [...sessions].find(s => s.transport === "usb" && s.ready());
       return usb ? usb.sendWifi(body) : { ok: false, state: "NO_USB" };
+    }, onTailscale: async body => {
+      const usb = [...sessions].find(s => s.transport === "usb" && s.ready());
+      return usb ? usb.sendTailnet(String(body.authKey ?? "")) : { ok: false, state: "NO_USB" };
     } });
   } catch (e) {
     console.error("hook server failed, running view-only:", e.message);

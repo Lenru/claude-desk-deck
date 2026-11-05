@@ -6,7 +6,7 @@ import path from "node:path";
 import http from "node:http";
 import { startHookServer } from "./hookserver.mjs";
 import { PassThrough } from "node:stream";
-import { runWifi, ttyAsk } from "./wifi-cli.mjs";
+import { runWifi, runTailscale, ttyAsk } from "./wifi-cli.mjs";
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "deckwifi-")), "sub", "hook.json");
 const PW = "hunter2-secret";
@@ -74,6 +74,37 @@ test("no onWifi: 501", async () => {
   await runWifi({ ask, file, out: l => lines.push(l) });
   assert.deepEqual(lines, ["bridge rejected the request (restart the bridge: node deck.mjs)"]); // call() rejects any non-200
   await s.close();
+});
+
+const KEY = "tskey-auth-kXYZ123-secretpart";
+const runTs = async ({ key = KEY, result = { ok: true, code: 204 }, server = true } = {}) => {
+  const file = tmp(), seen = [], lines = [];
+  const s = server && await startHookServer({ isReady: () => true, onPrompt: async () => null, onTailscale: async b => (seen.push(b), result), file });
+  const code = await runTailscale({ readKey: async () => key, file, out: l => lines.push(l) });
+  if (s) await s.close();
+  return { code, lines, seen };
+};
+
+test("--tailscale: the key goes to the bridge once, is never printed, and each answer has its line", async () => {
+  const ok = await runTs();
+  assert.equal(ok.code, 0);
+  assert.deepEqual(ok.seen, [{ authKey: KEY }]);
+  assert.deepEqual(ok.lines, ["saved: the deck joins Tailscale the next time it is away from home"]);
+  assert.ok(!ok.lines.join().includes("secretpart"));
+  assert.deepEqual((await runTs({ result: { ok: false, code: 400 } })).lines, ["the deck refused the key (it must start with tskey-)"]);
+  assert.deepEqual((await runTs({ result: { ok: false, code: 501 } })).lines, ["this deck's firmware has no Tailscale: flash it first"]);
+  assert.deepEqual((await runTs({ result: { ok: false, state: "NO_USB" } })).lines, ["the deck is not on USB: plug it into this PC and try again"]);
+  assert.deepEqual((await runTs({ result: { ok: false, code: 0 } })).lines, ["the deck did not answer: try again"]);
+});
+
+test("--tailscale: no key on the clipboard, or one that isn't a Tailscale key, never reaches the bridge", async () => {
+  for (const key of ["", "hello", " tskey"]) {
+    const r = await runTs({ key });
+    assert.equal(r.code, 1);
+    assert.deepEqual(r.seen, []);
+    assert.deepEqual(r.lines, ["copy the key first (it starts with tskey-auth-), then run this again"]);
+  }
+  assert.deepEqual((await runTs({ server: false })).lines, ["bridge not running"]);
 });
 
 const pipe = () => { const i = new PassThrough(); i.isTTY = false; return { i, o: new PassThrough() }; };

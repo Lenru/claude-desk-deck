@@ -7,7 +7,7 @@ import path from "node:path";
 
 const send = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
 
-export async function startHookServer({ isReady, onPrompt, onWifi, file = path.join(os.homedir(), ".desk-deck", "hook.json") }) {
+export async function startHookServer({ isReady, onPrompt, onWifi, onTailscale, file = path.join(os.homedir(), ".desk-deck", "hook.json") }) {
   const secret = crypto.randomBytes(32).toString("hex");
   const server = http.createServer(async (req, res) => {
     const nonce = String(req.headers["x-deck-nonce"] ?? "");
@@ -32,6 +32,12 @@ export async function startHookServer({ isReady, onPrompt, onWifi, file = path.j
         const chunks = [];
         for await (const c of req) chunks.push(c);
         return send(res, 200, { result: await onWifi(JSON.parse(Buffer.concat(chunks).toString("utf8"))) }); // body holds the password: never logged
+      }
+      if (req.method === "POST" && req.url === "/tailscale") {
+        if (!onTailscale) return send(res, 501, { error: "no tailscale" });
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        return send(res, 200, { result: await onTailscale(JSON.parse(Buffer.concat(chunks).toString("utf8"))) }); // body holds the auth key: never logged
       }
       send(res, 404, { error: "not found" });
     } catch { if (!res.headersSent) send(res, 500, { error: "failed" }); else res.destroy(); }
