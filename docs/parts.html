@@ -48,21 +48,26 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 <main>
   <header>
     <h1>Pocket deck parts</h1>
-    <p>T4-S3 + a battery, in a printed case. Tick things off as they arrive.</p>
+    <p>T4-S3 + mic + speaker + battery, in a printed case. Picked 2026-11-06. Tick things off as they arrive.</p>
   </header>
 
   <section>
     <h2>Buy for the pocket deck</h2>
     <div class="list">
-      <label class="row"><input type="checkbox" id="p-bat"><span><span class="name">LiPo battery, 3.7 V</span><br><span class="why">Not picked yet: its size comes from the case. Once the case is drawn, this line gets one exact battery with a direct link. Until then, don't buy one.</span></span><span class="price">~0</span></label>
+      <label class="row"><input type="checkbox" id="p-mic"><span><span class="name"><a href="https://www.adafruit.com/product/3421">Adafruit I2S MEMS mic, SPH0645 (#3421)</a></span><br><span class="why">Speaking to the deck (the main way to start a chat).</span></span><span class="price">$6.95</span></label>
+      <label class="row"><input type="checkbox" id="p-amp"><span><span class="name"><a href="https://www.adafruit.com/product/3006">Adafruit MAX98357A I2S amp (#3006)</a></span><br><span class="why">Drives the speaker. Pins to solder on.</span></span><span class="price">~$6</span></label>
+      <label class="row"><input type="checkbox" id="p-spk"><span><span class="name"><a href="https://www.adafruit.com/product/1890">Adafruit mini metal speaker, 8 ohm 0.5 W (#1890)</a></span><br><span class="why">About 1" across. Sounds when a chat needs you.</span></span><span class="price">~$2</span></label>
+      <label class="row"><input type="checkbox" id="p-bat"><span><span class="name"><a href="https://www.adafruit.com/product/258">Adafruit LiPo 3.7 V 1200 mAh (#258)</a></span><br><span class="why">34 x 62 x 5 mm. Its plug is JST-PH 2 mm, the board wants 1.25 mm: cut the plug off and join it to the lead in the LilyGo box, red to red, black to black.</span></span><span class="price">~$10</span></label>
+      <label class="row"><input type="checkbox" id="p-idc"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/samtec-inc/FFSD-15-D-03-00-01-N/6695453">Samtec 30-pin 1.27 mm ribbon cable, 3" (FFSD-15-D-03.00-01-N)</a></span><br><span class="why">Clips onto the board's header, so nothing is soldered to the board. Cut the far end and wire it to the mic and amp.</span></span><span class="price">check</span></label>
     </div>
+    <div class="total"><span>Pocket build, about</span><b>$35-45</b></div>
   </section>
 
-  <div class="warn"><b>Before the battery goes in:</b> check its red wire lines up with the + mark on the board. Cheap batteries sometimes come wired backwards, and that kills the board.</div>
+  <div class="warn"><b>Before the battery goes in:</b> match red to red and black to black, and check red lines up with the + mark on the board. Wired backwards kills the board.</div>
 
   <section>
-    <h2>Not now: keyboard and voice</h2>
-    <p class="why">Dropped 2026-11-05. VS Code does not let anything outside it send a message into a chat (it can only fill the box), so a keyboard or a mic on the deck could not send anything. Don't buy the CardKB, its cable, the INMP441 mic, the MAX98357A amp or the ribbon cable.</p>
+    <h2>Not buying</h2>
+    <p class="why">No physical keyboard: the on-screen keyboard was tried on the deck 2026-11-06 ("okay, registration is iffy"); speaking comes first. Not the CardKB or its cable. Not the INMP441 mic (the Adafruit one instead).</p>
   </section>
   <section class="have">
     <h2>Already have</h2>
