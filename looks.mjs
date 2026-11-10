@@ -66,7 +66,7 @@ export function startLooks({ dir = path.join(os.homedir(), ".desk-deck"), interv
         method: "POST",
         headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json", "Content-Profile": "hub" },
         body: JSON.stringify({ p_token: cfg.token }),
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(10000), // under the 15 s poll; the PC's connection blips past 4 s when it is busy
       });
       const data = res.status === 200 ? await res.json() : null;
       // the RPC answers 200 [] to a wrong token and a real read is never empty

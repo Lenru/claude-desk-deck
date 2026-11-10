@@ -18,6 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawn } from "node:child_process";
+import net from "node:net";
 import protobuf from "protobufjs";
 import { pack, reader } from "./frame.mjs";
 import { readChats, tail } from "./chats.mjs";
@@ -387,6 +388,14 @@ async function main() {
     for (const p of await SerialPort.list()) console.log(p.path, p.vendorId ?? "", p.productId ?? "", p.manufacturer ?? "");
     return;
   }
+
+  // One bridge at a time: a second copy would take over the hook file and fight the first for the deck.
+  // A held localhost port, not a pid file: the OS frees it when the bridge dies, so it never goes stale.
+  const lock = net.createServer();
+  try { await new Promise((ok, no) => { lock.once("error", no); lock.listen(7342, "127.0.0.1", ok); }); }
+  catch { log("another bridge is already running (port 7342 held); exiting"); return; }
+  lock.unref();
+  log("starting: reading chats (a cold start takes 5-20 s)");
 
   // every live board session, USB and Wi-Fi
   const sessions = new Set();
