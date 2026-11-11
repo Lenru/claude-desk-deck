@@ -513,3 +513,16 @@ test("makePairing: certSerialFor survives a corrupt boards.json; issue tells onI
   fs.writeFileSync(file, "{bad");
   assert.equal(p.certSerialFor("b1"), "");
 });
+
+test("say: the board's text goes to onSay and its code comes back", () => {
+  const frames = [];
+  const got = [];
+  const s = session(bytes => reader(pb => frames.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes), {
+    onSay: (id, text) => { got.push([id, text]); return 202; },
+  });
+  const board = obj => s.feed(pack(Frame.encode(Frame.fromObject(obj)).finish()));
+  board({ seq: 1, hello: { protocol: 1, boardId: "b", type: "t4s3" } });
+  board({ seq: 7, say: { agentId: "61c55a93", text: "keep going" } });
+  assert.deepEqual(got, [["61c55a93", "keep going"]]);
+  assert.equal(frames.find(f => f.seq === 7)?.result?.code, 202);
+});

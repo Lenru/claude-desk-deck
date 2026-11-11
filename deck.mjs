@@ -28,6 +28,7 @@ import { startHookServer } from "./hookserver.mjs";
 import { startUsage } from "./usage.mjs";
 import { boardStore } from "./boards.mjs";
 import { runTailscale, runWifi, ttyAsk } from "./wifi-cli.mjs";
+import { makeSay } from "./say.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
@@ -192,7 +193,7 @@ export function makePairing({ dir, pki, boards, signCsr, onIssued = () => {} }) 
   };
 }
 
-export function session(write, { serverName = os.hostname(), onAnswer = () => 501, onFocus = () => 501, transport = "usb", pairing = null, onBoard = () => {} } = {}) {
+export function session(write, { serverName = os.hostname(), onAnswer = () => 501, onFocus = () => 501, onSay = () => 501, transport = "usb", pairing = null, onBoard = () => {} } = {}) {
   let sub = null;           // { first, count, fields } once the board subscribes
   let welcomed = false;
   let chats = [];
@@ -255,6 +256,11 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       let code;
       try { code = onFocus(f.focus.agentId); } catch { code = 500; }
       log("board focus", f.focus.agentId, "->", code);
+      result(seq, code);
+    } else if (f.say) {
+      let code;
+      try { code = onSay(f.say.agentId, f.say.text); } catch { code = 500; }
+      log("board say", f.say.agentId, `${(f.say.text || "").length} chars`, "->", code);   // not the text: it may be private
       result(seq, code);
     } else if (f.certRequest) {
       const csr = f.certRequest.csr;
@@ -409,6 +415,7 @@ async function main() {
   const refresh = () => { try { { const list = withPending([...usage.list(), ...readChats().map(c => applyLooks(c, looks.rows()))], registry.list()); for (const s of sessions) s.update(list); }; } catch (e) { console.error("reading chats failed:", e.message); } };
   const registry = pendingRegistry({ nextId, refresh });
   const onFocus = openInVscode;
+  const onSay = makeSay({ readChats, log });
   usage.poll();
 
   try {
@@ -447,7 +454,7 @@ async function main() {
     const l = await startListener({
       pki, boards, port: 7341,
       makeSession: (write, { socket, onBoard }) => {
-        const s = session(write, { transport: "wifi", pairing, onBoard, onAnswer: registry.answer, onFocus });
+        const s = session(write, { transport: "wifi", pairing, onBoard, onAnswer: registry.answer, onFocus, onSay });
         sessions.add(s); socks.set(s, socket);
         log("wifi: board connected");
         const ping = setInterval(s.ping, 5000);
@@ -470,7 +477,7 @@ async function main() {
     if (!portPath) { console.log("no board on USB yet; looking again in 3s"); return setTimeout(connect, 3000); }
 
     const port = new SerialPort({ path: portPath, baudRate: 115200 });
-    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer: registry.answer, onFocus, pairing });
+    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer: registry.answer, onFocus, onSay, pairing });
     sessions.add(s);
     let timers = [];
     port.on("open", () => {
