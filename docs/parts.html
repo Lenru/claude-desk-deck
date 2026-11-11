@@ -42,23 +42,36 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .warn b { color: var(--warn); }
 .total { display: flex; justify-content: space-between; padding: 4px 14px 0; font: 500 14px var(--mono); color: var(--dim); }
 .total b { color: var(--ink); }
+.cart { display: grid; gap: 8px; }
+.cart a { display: flex; justify-content: space-between; gap: 12px; align-items: center; text-decoration: none;
+  background: var(--accent); color: #14100c; font-weight: 800; border-radius: 10px; padding: 14px 16px; }
+.cart a.alt { background: var(--panel); color: var(--ink); border: 1px solid var(--line); }
+.cart a span { font: 500 14px var(--mono); }
+.cart p { margin: 2px 0 0; color: var(--dim); font-size: 14px; }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>Pocket deck parts</h1>
-    <p>T4-S3 + mic + speaker + battery, in a printed case. Everything below is one DigiKey order: every link is the exact DigiKey product page, and every price is DigiKey's 1-piece price, checked with its stock on 2026-11-06. Shipping and tax come on top at checkout. Tick things off as they arrive.</p>
+    <p>T4-S3 + mic + speaker + battery, in a printed case. Everything below is one DigiKey order: every link is the exact DigiKey product page, and every price is DigiKey's 1-piece price, checked with its stock on 2026-11-11. Shipping and tax come on top at checkout. Tick things off as they arrive.</p>
   </header>
+
+  <section class="cart">
+    <h2>One tap to a filled cart</h2>
+    <a href="https://www.digikey.com/classic/ordering/fastadd.aspx?part1=1528-1908-ND&amp;qty1=1&amp;part2=1528-1696-ND&amp;qty2=1&amp;part3=102-4341-ND&amp;qty3=1&amp;part4=1528-1838-ND&amp;qty4=1&amp;part5=SAM12563-ND&amp;qty5=1" target="_blank" rel="noopener">Add the 5 parts to my DigiKey cart <span>$42.69</span></a>
+    <a class="alt" href="https://www.digikey.com/classic/ordering/fastadd.aspx?part1=1528-1908-ND&amp;qty1=1&amp;part2=1528-1696-ND&amp;qty2=1&amp;part3=102-4341-ND&amp;qty3=1&amp;part4=1528-1838-ND&amp;qty4=1&amp;part5=SAM12563-ND&amp;qty5=1&amp;part6=1691-FX888DX-010BY-ND&amp;qty6=1&amp;part7=473-1111-ND&amp;qty7=1&amp;part8=473-1117-ND&amp;qty8=1" target="_blank" rel="noopener">Parts + soldering kit <span>$195.84</span></a>
+    <p>Adds to whatever is already in your DigiKey cart, so tap once. Then sign in or check out as a guest and pay. DigiKey adds an estimated tariff of about $12 ($15 with the kit), mostly on the ribbon cable, and the battery is lithium, so it ships by ground only.</p>
+  </section>
 
   <section>
     <h2>Buy for the pocket deck</h2>
     <div class="list">
-      <label class="row"><input type="checkbox" id="p-mic"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/3421/6691114">Adafruit I2S MEMS mic, SPH0645 (#3421)</a></span><br><span class="why">Speaking to the deck (the main way to start a chat). 1,974 in stock.</span></span><span class="price">$6.95</span></label>
-      <label class="row"><input type="checkbox" id="p-amp"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/3006/6058477">Adafruit MAX98357A I2S amp (#3006)</a></span><br><span class="why">Drives the speaker. Pins to solder on. 1,627 in stock.</span></span><span class="price">$5.95</span></label>
+      <label class="row"><input type="checkbox" id="p-mic"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/3421/6691114">Adafruit I2S MEMS mic, SPH0645 (#3421)</a></span><br><span class="why">Speaking to the deck (the main way to start a chat). 1,970 in stock.</span></span><span class="price">$6.95</span></label>
+      <label class="row"><input type="checkbox" id="p-amp"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/3006/6058477">Adafruit MAX98357A I2S amp (#3006)</a></span><br><span class="why">Drives the speaker. Pins to solder on. 3,896 in stock.</span></span><span class="price">$5.95</span></label>
       <label class="row"><input type="checkbox" id="p-spk"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/cui-devices/CMS-15118C-SP/7404549">Same Sky CMS-15118C-SP speaker, 8 ohm 0.8 W</a></span><br><span class="why">15 x 11 mm, low profile for the thin case. Spring contacts, not wires: solder two short wires on. 2,277 in stock.</span></span><span class="price">$3.43</span></label>
-      <label class="row"><input type="checkbox" id="p-bat"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/258/5054544">Adafruit LiPo 3.7 V 1200 mAh (#258)</a></span><br><span class="why">34 x 62 x 5 mm. Its plug is JST-PH 2 mm, the board wants 1.25 mm: cut the plug off and join it to the lead in the LilyGo box, red to red, black to black. 2,093 in stock.</span></span><span class="price">$9.95</span></label>
-      <label class="row"><input type="checkbox" id="p-idc"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/samtec-inc/FFSD-15-D-06-00-01-N/6695487">Samtec 30-pin 1.27 mm ribbon cable, 6" (FFSD-15-D-06.00-01-N)</a></span><br><span class="why">Clips onto the board's header, so nothing is soldered to the board. Cut it short and wire the far end to the mic and amp. 136 in stock (the 3" one is sold out until 16 Nov).</span></span><span class="price">$16.41</span></label>
+      <label class="row"><input type="checkbox" id="p-bat"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/adafruit-industries-llc/258/5054544">Adafruit LiPo 3.7 V 1200 mAh (#258)</a></span><br><span class="why">34 x 62 x 5 mm. Its plug is JST-PH 2 mm, the board wants 1.25 mm: cut the plug off and join it to the lead in the LilyGo box, red to red, black to black. 2,875 in stock.</span></span><span class="price">$9.95</span></label>
+      <label class="row"><input type="checkbox" id="p-idc"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/samtec-inc/FFSD-15-D-06-00-01-N/6695487">Samtec 30-pin 1.27 mm ribbon cable, 6" (FFSD-15-D-06.00-01-N)</a></span><br><span class="why">Clips onto the board's header, so nothing is soldered to the board. Cut it short and wire the far end to the mic and amp. 136 in stock.</span></span><span class="price">$16.41</span></label>
     </div>
     <div class="total"><span>Parts</span><b>$42.69</b></div>
   </section>
@@ -66,12 +79,12 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   <section>
     <h2>Soldering kit (skip if your iron has a fine tip)</h2>
     <div class="list">
-      <label class="row"><input type="checkbox" id="p-iron"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/american-hakko-products-inc/FX888DX-010BY/24390014">Hakko FX-888DX soldering station (FX888DX-010BY)</a></span><br><span class="why">The standard bench iron for small electronics. Plugs into the wall, comes with its stand, a cleaning sponge and a 1.6 mm chisel tip that suits the mic and amp pins. 588 in stock.</span></span><span class="price">$133.81</span></label>
-      <label class="row"><input type="checkbox" id="p-solder"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/mg-chemicals/4880-18G/2177387">MG Chemicals 63/37 rosin-core solder, 0.8 mm pocket pack (4880-18G)</a></span><br><span class="why">Leaded: melts low and flows easily, the forgiving kind for a first build. Wash your hands after. 113 in stock.</span></span><span class="price">$9.25</span></label>
-      <label class="row"><input type="checkbox" id="p-flux"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/mg-chemicals/8341-10ML/2233037">MG Chemicals no-clean flux paste, 10 ml syringe (8341-10ML)</a></span><br><span class="why">A dab on each pin before soldering makes the joints flow clean. 8,166 in stock.</span></span><span class="price">$12.80</span></label>
+      <label class="row"><input type="checkbox" id="p-iron"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/american-hakko-products-inc/FX888DX-010BY/24390014">Hakko FX-888DX soldering station (FX888DX-010BY)</a></span><br><span class="why">The standard bench iron for small electronics. Plugs into the wall, comes with its stand, a cleaning sponge and a 1.6 mm chisel tip that suits the mic and amp pins. 580 in stock.</span></span><span class="price">$133.81</span></label>
+      <label class="row"><input type="checkbox" id="p-solder"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/mg-chemicals/4880-18G/2177387">MG Chemicals 63/37 rosin-core solder, 0.8 mm pocket pack (4880-18G)</a></span><br><span class="why">Leaded: melts low and flows easily, the forgiving kind for a first build. Wash your hands after. 112 in stock.</span></span><span class="price">$9.25</span></label>
+      <label class="row"><input type="checkbox" id="p-flux"><span><span class="name"><a href="https://www.digikey.com/en/products/detail/mg-chemicals/8341-10ML/2233037">MG Chemicals no-clean flux paste, 10 ml syringe (8341-10ML)</a></span><br><span class="why">A dab on each pin before soldering makes the joints flow clean. 2,031 in stock.</span></span><span class="price">$10.09</span></label>
     </div>
-    <div class="total"><span>Soldering kit</span><b>$155.86</b></div>
-    <div class="total"><span>Everything</span><b>$198.55</b></div>
+    <div class="total"><span>Soldering kit</span><b>$153.15</b></div>
+    <div class="total"><span>Everything</span><b>$195.84</b></div>
   </section>
 
   <div class="warn"><b>Before the battery goes in:</b> match red to red and black to black, and check red lines up with the + mark on the board. Wired backwards kills the board.</div>
