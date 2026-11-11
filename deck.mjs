@@ -259,7 +259,9 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       result(seq, code);
     } else if (f.say) {
       let code;
-      try { code = onSay(f.say.agentId, f.say.text); } catch { code = 500; }
+      // 202 now; a second Result with the same seq when it lands (204) or not (502): the deck's "delivered"
+      const done = ok => { if (!dead) try { result(seq, ok ? 204 : 502); } catch {} };
+      try { code = onSay(f.say.agentId, f.say.text, done); } catch { code = 500; }
       log("board say", f.say.agentId, `${(f.say.text || "").length} chars`, "->", code);   // not the text: it may be private
       result(seq, code);
     } else if (f.certRequest) {

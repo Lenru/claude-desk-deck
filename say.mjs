@@ -56,13 +56,16 @@ export function relay(addr, text, { run = spawn, timeoutMs = 120_000 } = {}) {
 
 // The bridge's Say handler: answers at once (202 on its way), the relay finishes in the background.
 export function makeSay({ readChats, log = () => {}, send = relay, dir }) {
-  return (agentId, rawText) => {
+  return (agentId, rawText, done = () => {}) => {
     const text = cleanText(rawText);
     if (!text) return 400;
     const addr = sayTarget(agentId, { chats: readChats(), dir });
     if (typeof addr === "number") return addr;
     const t0 = Date.now();
-    send(addr, text).then(ok => log("say", agentId, ok ? "delivered" : "FAILED", `${Math.round((Date.now() - t0) / 1000)} s`));
+    send(addr, text).then(ok => {
+      log("say", agentId, ok ? "delivered" : "FAILED", `${Math.round((Date.now() - t0) / 1000)} s`);
+      done(ok);
+    });
     return 202;
   };
 }

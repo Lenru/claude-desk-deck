@@ -526,3 +526,15 @@ test("say: the board's text goes to onSay and its code comes back", () => {
   assert.deepEqual(got, [["61c55a93", "keep going"]]);
   assert.equal(frames.find(f => f.seq === 7)?.result?.code, 202);
 });
+
+test("say: a second Result, same seq, once the relay is done (the deck's delivered / didn't arrive)", async () => {
+  const frames = [];
+  const s = session(bytes => reader(pb => frames.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes), {
+    onSay: (id, text, done) => { setImmediate(() => done(false)); return 202; },
+  });
+  const board = obj => s.feed(pack(Frame.encode(Frame.fromObject(obj)).finish()));
+  board({ seq: 1, hello: { protocol: 1, boardId: "b", type: "t4s3" } });
+  board({ seq: 8, say: { agentId: "a", text: "hi" } });
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(frames.filter(f => f.seq === 8).map(f => f.result.code), [202, 502]);
+});

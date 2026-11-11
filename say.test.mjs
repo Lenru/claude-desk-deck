@@ -63,8 +63,11 @@ test("makeSay: 202 at once and the relay gets the cleaned text; 400 empty; codes
   const dir = sessionsDir({ "1.json": { sessionId: "61c55a93-7e57", messagingSocketPath: PIPE } });
   const sent = [];
   const say = makeSay({ readChats: () => chats, dir, send: async (addr, text) => { sent.push([addr, text]); return true; } });
-  assert.equal(say("61c55a93", "keep going\n"), 202);
+  let landed;
+  assert.equal(say("61c55a93", "keep going\n", ok => { landed = ok; }), 202);
   assert.deepEqual(sent, [["uds:" + PIPE, "keep going"]]);
+  await new Promise(r => setImmediate(r));
+  assert.equal(landed, true);
   assert.equal(say("61c55a93", "  "), 400);
   assert.equal(say("zzz", "hi"), 404);
 });
