@@ -538,3 +538,19 @@ test("say: a second Result, same seq, once the relay is done (the deck's deliver
   await new Promise(r => setImmediate(r));
   assert.deepEqual(frames.filter(f => f.seq === 8).map(f => f.result.code), [202, 502]);
 });
+
+test("voice: parts reach onVoice with no reply; the last part gets the 202 under its seq", () => {
+  const frames = [];
+  const got = [];
+  const s = session(bytes => reader(pb => frames.push(Frame.toObject(Frame.decode(pb), { longs: Number })))(bytes), {
+    onVoice: (v, seq, reply) => { got.push([v.agentId, v.part ?? 0, v.pcm.length, seq]); if (v.last) reply(202); },
+  });
+  const board = obj => s.feed(pack(Frame.encode(Frame.fromObject(obj)).finish()));
+  board({ seq: 1, hello: { protocol: 1, boardId: "b", type: "t4s3" } });
+  const before = frames.length;
+  board({ voice: { agentId: "61c55a93", clip: 3, part: 0, pcm: Buffer.alloc(2048, 1) } });
+  assert.equal(frames.length, before);   // a middle part is not answered
+  board({ seq: 9, voice: { agentId: "61c55a93", clip: 3, part: 1, pcm: Buffer.alloc(100, 2), last: true } });
+  assert.deepEqual(got, [["61c55a93", 0, 2048, 0], ["61c55a93", 1, 100, 9]]);
+  assert.deepEqual(frames.filter(f => f.seq === 9).map(f => f.result.code), [202]);
+});

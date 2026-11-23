@@ -29,7 +29,17 @@ test("sayTarget: the open chat's pipe, newest window wins; 404 unknown, 410 not 
 test("cleanText: one printable line, at most 255", () => {
   assert.equal(cleanText("  hi\nthere\x07 "), "hi there");
   assert.equal(cleanText("a".repeat(400)).length, 255);
+  assert.equal(cleanText("a".repeat(3000), 2000).length, 2000);   // a voice note's limit
   assert.equal(cleanText(undefined), "");
+});
+
+test("makeSay: max lets a long voice note through whole; typed Say stays at 255", () => {
+  const dir = sessionsDir({ "1.json": { sessionId: "61c55a93-7e57", messagingSocketPath: PIPE } });
+  const sent = [];
+  const send = async (addr, text) => { sent.push(text); return true; };
+  makeSay({ readChats: () => chats, dir, send })("61c55a93", "a".repeat(500));
+  makeSay({ readChats: () => chats, dir, send, max: 2000 })("61c55a93", "a".repeat(500));
+  assert.deepEqual(sent.map(t => t.length), [255, 500]);
 });
 
 test("relayPrompt: the address and the [deck] text, as JSON so quotes survive", () => {

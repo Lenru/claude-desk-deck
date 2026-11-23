@@ -29,6 +29,7 @@ import { startUsage } from "./usage.mjs";
 import { boardStore } from "./boards.mjs";
 import { runTailscale, runWifi, ttyAsk } from "./wifi-cli.mjs";
 import { makeSay } from "./say.mjs";
+import { makeVoice } from "./voice.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
@@ -193,7 +194,7 @@ export function makePairing({ dir, pki, boards, signCsr, onIssued = () => {} }) 
   };
 }
 
-export function session(write, { serverName = os.hostname(), onAnswer = () => 501, onFocus = () => 501, onSay = () => 501, transport = "usb", pairing = null, onBoard = () => {} } = {}) {
+export function session(write, { serverName = os.hostname(), onAnswer = () => 501, onFocus = () => 501, onSay = () => 501, onVoice = (v, seq, reply) => { if (v.last) reply(501); }, transport = "usb", pairing = null, onBoard = () => {} } = {}) {
   let sub = null;           // { first, count, fields } once the board subscribes
   let welcomed = false;
   let chats = [];
@@ -264,6 +265,12 @@ export function session(write, { serverName = os.hostname(), onAnswer = () => 50
       try { code = onSay(f.say.agentId, f.say.text, done); } catch { code = 500; }
       log("board say", f.say.agentId, `${(f.say.text || "").length} chars`, "->", code);   // not the text: it may be private
       result(seq, code);
+    } else if (f.voice) {
+      // parts carry no seq and get no reply; the last gets 202 now and a second Result when done (voice.mjs)
+      const reply = code => { if (!dead) try { result(seq, code); } catch {} };
+      const fail = () => { if (f.voice.last) reply(500); };
+      try { Promise.resolve(onVoice(f.voice, seq, reply)).catch(fail); } catch { fail(); }   // a rejection must not take the bridge down
+      if (f.voice.last) log("board voice", f.voice.agentId, `clip ${f.voice.clip ?? 0}`, `${(f.voice.part ?? 0) + 1} parts`);
     } else if (f.certRequest) {
       const csr = f.certRequest.csr;
       if (transport !== "usb") return result(seq, 403, "pair over USB");
@@ -418,6 +425,7 @@ async function main() {
   const registry = pendingRegistry({ nextId, refresh });
   const onFocus = openInVscode;
   const onSay = makeSay({ readChats, log });
+  const onVoice = makeVoice({ say: makeSay({ readChats, log, max: 2000 }), log });   // a 30 s note is ~450 chars, past typed Say's 255
   usage.poll();
 
   try {
@@ -456,7 +464,7 @@ async function main() {
     const l = await startListener({
       pki, boards, port: 7341,
       makeSession: (write, { socket, onBoard }) => {
-        const s = session(write, { transport: "wifi", pairing, onBoard, onAnswer: registry.answer, onFocus, onSay });
+        const s = session(write, { transport: "wifi", pairing, onBoard, onAnswer: registry.answer, onFocus, onSay, onVoice });
         sessions.add(s); socks.set(s, socket);
         log("wifi: board connected");
         const ping = setInterval(s.ping, 5000);
@@ -479,7 +487,7 @@ async function main() {
     if (!portPath) { console.log("no board on USB yet; looking again in 3s"); return setTimeout(connect, 3000); }
 
     const port = new SerialPort({ path: portPath, baudRate: 115200 });
-    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer: registry.answer, onFocus, onSay, pairing });
+    const s = session(bytes => port.write(Buffer.from(bytes)), { onAnswer: registry.answer, onFocus, onSay, onVoice, pairing });
     sessions.add(s);
     let timers = [];
     port.on("open", () => {

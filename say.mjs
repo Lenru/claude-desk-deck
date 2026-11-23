@@ -26,9 +26,10 @@ export function sayTarget(agentId, { chats, dir = SESSIONS }) {
   return best ? "uds:" + best.messagingSocketPath : 410;
 }
 
-// Printable text only, one line, at most 255 bytes' worth of characters: the deck's keyboard is ASCII anyway.
-export function cleanText(t) {
-  return String(t ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 255);
+// Printable text only, one line, at most max characters: 255 for typed Say (the deck's keyboard is ASCII
+// anyway), more for a transcribed voice note (30 s is ~450 characters).
+export function cleanText(t, max = 255) {
+  return String(t ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, max);
 }
 
 export function relayPrompt(addr, text) {
@@ -55,9 +56,9 @@ export function relay(addr, text, { run = spawn, timeoutMs = 120_000 } = {}) {
 }
 
 // The bridge's Say handler: answers at once (202 on its way), the relay finishes in the background.
-export function makeSay({ readChats, log = () => {}, send = relay, dir }) {
+export function makeSay({ readChats, log = () => {}, send = relay, dir, max = 255 }) {
   return (agentId, rawText, done = () => {}) => {
-    const text = cleanText(rawText);
+    const text = cleanText(rawText, max);
     if (!text) return 400;
     const addr = sayTarget(agentId, { chats: readChats(), dir });
     if (typeof addr === "number") return addr;
