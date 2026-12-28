@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
+import { spawn } from "node:child_process";
 import { sayTarget, cleanText, relayPrompt, relay, makeSay } from "./say.mjs";
 
 const PIPE = "\\\\.\\pipe\\LOCAL\\cc-msg-abc";
@@ -60,13 +61,32 @@ function fakeRun(stdout, code = 0) {
   return { run, calls };
 }
 
-test("relay: a bypass-mode Opus run limited to messaging tools; true only on SENT", async () => {
+test("relay: a bypass-mode Opus run limited to messaging tools, no MCP servers, no hooks; true only on SENT", async () => {
   const ok = fakeRun("SENT");
   assert.equal(await relay("uds:x", "hi", { run: ok.run }), true);
   const a = ok.calls[0].args;
   assert.deepEqual(a.slice(0, 6), ["-p", "--no-session-persistence", "--model", "opus", "--permission-mode", "bypassPermissions"]);
+  assert.ok(a.includes("--strict-mcp-config"));
+  // shell: true reads the quoted value back as the JSON inside it
+  assert.deepEqual(JSON.parse(JSON.parse(a[a.indexOf("--settings") + 1])), { disableAllHooks: true });
   assert.deepEqual(a.slice(a.indexOf("--tools") + 1), ["SendMessage", "ListAgents", "ToolSearch"]);
   assert.equal(await relay("uds:x", "hi", { run: fakeRun("error: no such peer").run }), false);
+});
+
+test("relay: the --settings JSON comes through shell: true intact", async () => {
+  // a stand-in for claude, run the way relay runs it: SENT only if --settings arrived as that JSON
+  const echo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "say-")), "echo.cjs");
+  fs.writeFileSync(echo, `let input = "";
+process.stdin.on("data", d => { input += d; });
+process.stdin.on("end", () => {
+  const a = process.argv;
+  let ok = false;
+  try { ok = JSON.parse(a[a.indexOf("--settings") + 1]).disableAllHooks === true; } catch {}
+  process.stdout.write(ok && input.includes("SendMessage") ? "SENT" : "BAD");
+});
+`);
+  const run = (cmd, args, opts) => spawn("node", [`"${echo}"`, ...args], opts);
+  assert.equal(await relay("uds:x", "hi", { run }), true);
 });
 
 test("makeSay: 202 at once and the relay gets the cleaned text; 400 empty; codes pass through", async () => {

@@ -2,7 +2,9 @@
 // Chats message each other over a pipe whose wire format is private to Claude Code, so the bridge
 // asks a one-shot `claude -p` to do it with SendMessage. Two things make it land (learned 2026-11-11):
 // the sender runs in bypass mode (otherwise the chat holds the message for approval), and `--tools`
-// limits that bypass run to messaging. "[deck] " in front marks it as typed on the deck.
+// limits that bypass run's built-in tools to messaging. `--tools` alone still loads your MCP servers
+// and hooks, so `--strict-mcp-config` and `disableAllHooks` turn those off. "[deck] " in front marks
+// it as typed on the deck.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -41,10 +43,15 @@ export function relayPrompt(addr, text) {
   ].join("\n");
 }
 
+// The settings JSON in quotes with \" inside: shell: true makes one command line of the args, and
+// reading that back strips bare quotes, which would leave the JSON unreadable.
+const NO_HOOKS = '"{\\"disableAllHooks\\":true}"';
+
 // One relay run: resolves true when the run says SENT. On the subscription (no API key), Opus as Noah asked.
 export function relay(addr, text, { run = spawn, timeoutMs = 120_000 } = {}) {
   return new Promise(resolve => {
     const p = run("claude", ["-p", "--no-session-persistence", "--model", "opus", "--permission-mode", "bypassPermissions",
+      "--strict-mcp-config", "--settings", NO_HOOKS,
       "--tools", "SendMessage", "ListAgents", "ToolSearch"], { shell: true, windowsHide: true });
     let out = "";
     const timer = setTimeout(() => { try { p.kill(); } catch {} resolve(false); }, timeoutMs);

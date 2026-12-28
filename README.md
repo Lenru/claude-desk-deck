@@ -80,13 +80,30 @@ goes back to the cable by itself. The PC has to be on (the chats run there).
 Once, with the deck on the PC's USB and the bridge running:
 
 1. Pairing is automatic: the bridge prints `board paired` (in the terminal under `npm start`,
-   or in `deck.out` when the logon task below runs it).
-2. Mark the PC's network Private, or Windows blocks the deck: Start > Settings >
-   Network & Internet > Ethernet > click the network name > Network profile: Private.
+   or in `deck.out` when the logon task below runs it). It asks nothing, so anyone who can
+   plug an Espressif board into this PC for a few seconds while the bridge runs can pair it,
+   and while it is plugged in it sees your chats and can answer their prompts and type to
+   them. A `board paired` you didn't cause: `node deck.mjs --forget-board` unpairs every
+   board, and yours pairs again on its next USB visit.
+2. Mark the PC's network Private: Start > Settings > Network & Internet > Ethernet > click
+   the network name > Network profile: Private. Then let the deck in on its port and
+   nothing else, in PowerShell as administrator:
+   ```powershell
+   New-NetFirewallRule -DisplayName "desk-deck" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 7341 -Profile Private -RemoteAddress LocalSubnet,100.64.0.0/10
+   ```
+   That is inbound TCP 7341 only, on Private networks only, from your own network and from
+   your tailnet (100.64.0.0/10 is Tailscale's address range).
 3. Give the deck the Wi-Fi: `node deck.mjs --wifi`, type the network name and the
    password (it does not show). It prints `joined <name> (<address>)`.
-4. The first time the deck connects, Windows may ask whether Node.js may accept
-   connections: tick Private networks, click Allow access.
+4. Don't let node.exe through on every port. Windows may ask whether Node.js may accept
+   connections, as early as the first `npm start`: Allow access lets every Node program on
+   this PC take connections on any port, and Cancel makes block rules for Node.js, which
+   win over the rule above. If it asked, remove what it made, in the same PowerShell:
+   ```powershell
+   Remove-NetFirewallRule -DisplayName "Node.js JavaScript Runtime" -ErrorAction SilentlyContinue
+   ```
+   That also removes the ones made for any other Node program; give those a port rule like
+   the one above instead.
 
 - Only a deck this bridge paired can connect: TLS 1.3, its own certificate, port 7341.
   The keys live in `~/.desk-deck/`, never in this folder.
@@ -107,22 +124,49 @@ first and Tailscale only when they don't answer.
 
 Once, with the deck on the PC's USB and the bridge running:
 
-1. At [Tailscale keys](https://login.tailscale.com/admin/settings/keys): Generate auth key,
-   description `desk-deck`, Reusable off, Ephemeral off, 1 day. Click Copy.
-2. `node deck.mjs --tailscale`: it reads the key from the clipboard and clears it after.
+1. Give the deck a tag that can reach the PC's port 7341 and nothing else. In
+   [Tailscale access controls](https://login.tailscale.com/admin/acls), with `100.x.y.z`
+   the PC's Tailscale address (`tailscale ip -4` on the PC), add:
+   ```json
+   "tagOwners": { "tag:deck": ["autogroup:admin"] },
+   "hosts": { "my-pc": "100.x.y.z" },
+   "acls": [
+     { "action": "accept", "src": ["tag:deck"], "dst": ["my-pc:7341"] }
+   ]
+   ```
+   If a rule there lets everything reach everything, change its `"src": ["*"]` to
+   `"src": ["autogroup:member"]` (your own devices), or the deck still reaches every device.
+2. At [Tailscale keys](https://login.tailscale.com/admin/settings/keys): Generate auth key,
+   description `desk-deck`, Reusable off, Ephemeral off, 1 day, Tags: `tag:deck`. Click Copy.
+3. `node deck.mjs --tailscale`: it reads the key from the clipboard and clears it after.
    It prints `saved`.
-3. On the phone: Settings > Personal Hotspot, Allow Others to Join on, **Maximize
+4. On the phone: Settings > Personal Hotspot, Allow Others to Join on, **Maximize
    Compatibility on** (the deck only sees 2.4 GHz). Give the deck the hotspot with
    `node deck.mjs --wifi` (the name is the phone's name exactly, e.g. `MyiPhone`).
-4. The first time it is away the deck joins the tailnet (about 10 s) and drops the key.
+5. The first time it is away the deck joins the tailnet (about 10 s) and drops the key.
    At [Tailscale machines](https://login.tailscale.com/admin/machines), on `desk-deck`:
-   ⋯ > Disable key expiry, or it drops off in 180 days.
+   ⋯ > Enable key expiry (a tagged device starts with it off, and again after each new key).
+   Keep it on: when the key runs out, 180 days by default, the deck drops off the tailnet
+   until you authorise it again over USB with a new key (steps 2 and 3).
 
 - An iPhone only shows its hotspot to a new device while the Personal Hotspot screen is
   open. If the deck says "network not found", open that screen, or turn the hotspot off
   and on.
 - The key goes over the cable only and the deck forgets it once joined; the deck keeps
   its own Tailscale identity after that.
+
+## If the deck is lost
+
+It holds a certificate this bridge trusts, the Wi-Fi passwords you gave it and, with
+Tailscale, its own identity on your tailnet. From the PC:
+
+1. At [Tailscale machines](https://login.tailscale.com/admin/machines), on `desk-deck`:
+   ⋯ > Remove.
+2. `node deck.mjs --forget-board`, then restart the bridge. The bridge turns the old
+   certificate away from then on, and the restart drops a connection that is already open.
+3. Change the password of every Wi-Fi network the deck knew (home, the phone's hotspot).
+
+A new deck pairs on its first USB visit, as above.
 
 ## Starts by itself
 
