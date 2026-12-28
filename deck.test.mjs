@@ -12,6 +12,8 @@ import { boardStore } from "./boards.mjs";
 import os from "node:os";
 import fs from "node:fs";
 import { parse, addLines, newTally, costOf, readChats } from "./chats.mjs";
+import { ACCOUNTS } from "./usage.mjs";
+import { HAT_SHAPES, HAT_COLORS } from "./looks.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const Frame = protobuf.loadSync(path.join(here, "link.proto")).lookupType("agentsdeck.link.v1.Frame");
@@ -363,6 +365,16 @@ test("brand hats: Acme teal, WM red, Globex purple (the deck rings the tile in i
   assert.deepEqual(hat("WM · site"), { shape: "crown", color: "red" });
   assert.deepEqual(hat("Globex · offers"), { shape: "cap", color: "purple" });
   assert.equal(hat("random chat"), null);
+});
+
+test("usage tiles wear a hat no brand wears, in shape or colour", () => {
+  const hat = name => parse([line({ type: "custom-title", customTitle: name }), u("go")].join("\n"), NOW, NOW).hat;
+  const brands = ["Acme", "Globex", "WM", "OS", "Personal"].map(b => hat(`${b} · x`));
+  assert.ok(brands.every(Boolean));
+  for (const { name, hat: h } of ACCOUNTS) {
+    assert.ok(HAT_SHAPES.includes(h.shape) && Object.hasOwn(HAT_COLORS, h.color), name);
+    assert.ok(!brands.some(b => b.shape === h.shape || b.color === h.color), `${name}: ${h.shape} ${h.color}`);
+  }
 });
 
 test("order: usage (locked, in account order), needs you, working, hungry, asleep; newest first inside each", () => {
