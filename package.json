@@ -2,6 +2,7 @@
   "name": "desk-deck",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Your Claude chats on a LilyGo T4-S3 running the agents-deck panel firmware, from Windows.",
   "type": "module",
   "scripts": {

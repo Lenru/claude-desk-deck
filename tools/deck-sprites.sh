@@ -1,10 +1,10 @@
 #!/bin/bash
 # Regenerate the hub's critter pixels from the firmware's drawing code.
-#   bash tools/deck-sprites.sh [out.ts]   (default: the hub worktree's src/lib/deck-sprites.ts)
+#   bash tools/deck-sprites.sh <out.ts>   (my dashboard keeps it at src/lib/deck-sprites.ts)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DECK=../agents-deck/firmware/panel-core
-OUT=${1:-../my-hub/src/lib/deck-sprites.ts}
+OUT=${1:?usage: bash tools/deck-sprites.sh <out.ts>}
 ZIG=$(command -v zig || ls "$LOCALAPPDATA"/Microsoft/WinGet/Packages/zig.zig_*/zig-*/zig.exe | head -1)
 mkdir -p out
 "$ZIG" c++ -std=c++17 -O1 -I$DECK/src -I$DECK/../deck-link/src -I$DECK/../deck-link/src/proto \

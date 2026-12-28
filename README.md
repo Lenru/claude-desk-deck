@@ -35,18 +35,20 @@ node deck.mjs --port COM5      # if auto-detect misses it
 
 Stock firmware shows your chats and takes your answers to prompts. A few things need my
 firmware patches, which aren't published (see About this repo): typing and voice notes from
-the deck, Tailscale, the red hat, and exact colours.
+the deck, Tailscale, more than one saved Wi-Fi network, the red hat, and
+exact colours.
 
 ## What it shows
 
 | on screen | from the transcript |
 |---|---|
+| usage (first row) | 5-hour and weekly limits, one tile per account in `ACCOUNTS` in `usage.mjs` (mine are WM in `~/.claude` and Work in `~/.claude-work`; edit the list for yours). The numbers come from Claude Code's own copy in `.claude.json`; when that is over 5 minutes old, the bridge sends the account's saved login to the endpoint Claude Code's `/usage` uses. The token is never stored or logged |
 | working + pose | last entry is your prompt, a tool call or a tool result; pose is the tool |
 | needs you (orange) | an AskUserQuestion with no answer yet |
 | done, unread (striped) | Claude finished its reply in the last 30 min |
 | idle | finished longer ago, or a turn with no write for 10 min. Chats untouched for 24h drop off |
 | hat | brand at the front of the tab name: Acme, Globex, WM, OS, Personal |
-| looks | optional: with `~/.desk-deck/looks.json` (`{ url, key, token }`) the bridge polls the hub for a body colour and exact hat colour per tab-name group or chat, cached in `looks-cache.json`. Without it, the hats above |
+| looks | optional: with `~/.desk-deck/looks.json` (`{ url, key, token }`) the bridge polls my own dashboard (a Supabase RPC, `hub.deck_looks_read`, not in this repo) for a body colour and exact hat colour per tab-name group or chat, cached in `looks-cache.json`. Without it, the hats above |
 
 ## Act from the deck
 
@@ -56,9 +58,11 @@ node deck-hook.mjs --uninstall   # removes only that hook
 ```
 
 With the hook in, a VS Code chat that asks for permission or asks you a question shows
-on the deck too, floated to the top. Tap allow, deny or an answer there, or click in
+on the deck too, floated to the top under the usage tiles. Tap allow, deny or an answer there, or click in
 VS Code as usual: whichever comes first wins, and the other side clears.
 
+- `--install` needs `~/.claude/settings.json` to exist. If Claude Code hasn't written one yet,
+  create it containing `{}` first.
 - Plans (ExitPlanMode) show on the deck as "plan ready" but are approved in VS Code.
 - Only chats in the VS Code extension go to the deck. `claude -p` and the terminal CLI
   are untouched.
@@ -75,7 +79,8 @@ goes back to the cable by itself. The PC has to be on (the chats run there).
 
 Once, with the deck on the PC's USB and the bridge running:
 
-1. Pairing is automatic: the bridge log (`deck.out`) says `board paired`.
+1. Pairing is automatic: the bridge prints `board paired` (in the terminal under `npm start`,
+   or in `deck.out` when the logon task below runs it).
 2. Mark the PC's network Private, or Windows blocks the deck: Start > Settings >
    Network & Internet > Ethernet > click the network name > Network profile: Private.
 3. Give the deck the Wi-Fi: `node deck.mjs --wifi`, type the network name and the
@@ -90,8 +95,9 @@ Once, with the deck on the PC's USB and the bridge running:
 - If the PC's address changes the deck pairs again on its next USB visit. A DHCP
   reservation for the PC on the router avoids that (optional).
 - The deck says "pair again over USB": plug it into the PC for a few seconds.
-- The deck remembers up to 4 networks (home, a phone's hotspot, ...): run `--wifi` once
-  for each. It joins whichever it finds, the last one that worked first.
+- Stock firmware keeps one network: running `--wifi` again replaces it. With my firmware
+  patches the deck remembers up to 4 (home, a phone's hotspot, ...): run `--wifi` once for
+  each, and it joins whichever it finds, the last one that worked first.
 
 ## Away from home
 
@@ -121,6 +127,16 @@ Once, with the deck on the PC's USB and the bridge running:
 ## Starts by itself
 
 A logon task, `DeskDeck`, runs `wscript.exe //B start.vbs` from this folder (the bridge, no window, output in `deck.out`; without `//B` it can hang).
+Create it once, in PowerShell from this folder:
+
+```powershell
+$here = (Get-Location).Path
+$action = New-ScheduledTaskAction -Execute wscript.exe -Argument "//B `"$here\start.vbs`"" -WorkingDirectory $here
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask DeskDeck -Action $action -Trigger $trigger -Settings $settings
+```
+
 Remove it with `Unregister-ScheduledTask DeskDeck -Confirm:$false`.
 
 ## About this repo

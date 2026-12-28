@@ -170,7 +170,7 @@ export function withPending(chats, pendings) {
   });
   for (const [id, p] of oldest) {
     if (chats.some(c => c.id === id)) continue;
-    const cwd = p.req?.cwd ?? "", folder = path.basename(cwd);
+    const cwd = p.req?.cwd ?? "", folder = path.win32.basename(cwd); // win32 splits on / and , so any cwd works
     out.push({ id, title: folder, folder, cwd, status: "waiting", prompt: p.prompt, statusSinceMs: p.since, unseen: false,
       tool: "", detail: "", model: "", modelLabel: "", lastPrompt: "", branch: "", tokens: undefined, turns: 0, costUsd: 0,
       startedAtMs: p.since, updatedAtMs: p.since, context: { used: 0, window: 200000 } });
@@ -360,7 +360,7 @@ function printBoard(chats) {
     const pct = c.context.used ? `${Math.round(c.context.used * 100 / c.context.window)}% ctx` : "";
     console.log(`  ${c.title.slice(0, 34).padEnd(34)} ${state.padEnd(13)} ${(c.tool || "").padEnd(12)} ${pct}`);
   }
-  if (!chats.length) console.log("  no chats in the last 2 hours");
+  if (!chats.length) console.log("  no chats in the last 24 hours");
 }
 
 // Focus on the deck: bring VS Code forward with that chat open (the extension's own /open link).
