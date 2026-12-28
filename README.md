@@ -1,12 +1,20 @@
 # desk-deck
 
-Your Claude chats on a LilyGo T4-S3, from Windows. The board runs [agents-deck](https://github.com/brushknight/agents-deck) firmware
-(`firmware/devices/lilygo-t4-s3/idf5`, one small patch, below); this
-program plays the Mac daemon's side of its USB protocol (Deck Link v1) and feeds it
-the chats it reads from `~/.claude/projects`.
+My Claude Code chats on a small touchscreen on my desk, from Windows.
+
+I usually have several Claude Code chats running in different VS Code windows. When one stops
+for a permission prompt or a question, it waits until I notice. The deck shows every chat as a
+tile (working, needs you, done or idle), and I can answer the prompt on the deck itself. I can
+also type to a chat or leave it a voice note from there. Unplugged from the PC, it works over
+home Wi-Fi, and over a phone's hotspot through Tailscale.
+
+The board is a LilyGo T4-S3 running [agents-deck](https://github.com/brushknight/agents-deck)
+firmware, which comes with a host program for the Mac. This repo is the Windows side: it plays
+the Mac daemon's part of the USB protocol (Deck Link v1) and feeds the board the chats it reads
+from `~/.claude/projects`.
 
 ```bash
-npm install
+npm install       # also builds link.proto (see About this repo)
 npm test          # a fake T4-S3 talks to the bridge
 npm run dry       # no board: print what the screen would show
 npm start         # find the board on USB and run
@@ -18,14 +26,16 @@ node deck.mjs --port COM5      # if auto-detect misses it
 
 1. Install PlatformIO (VS Code extension "PlatformIO IDE"). The first build downloads
    ESP-IDF, about 1 GB.
-2. `git clone https://github.com/brushknight/agents-deck` somewhere outside this folder.
-3. Apply this repo's fixes: `git am <this folder>/firmware-patches/*.patch` (after you answer,
-   the deck stays on the next question or on that chat; plans say "approve it in VS Code").
-   On this PC they are already on agents-deck's `next-question-stays` branch.
-4. Stop the bridge first, it holds the port. Then, from `firmware/devices/lilygo-t4-s3/idf5`:
+2. `git clone https://github.com/brushknight/agents-deck` somewhere outside this folder, then
+   `git checkout 4baae45`, the Deck Link version this bridge speaks.
+3. Stop the bridge first, it holds the port. Then, from `firmware/devices/lilygo-t4-s3/idf5`:
    `pio run -e idf5 -t upload --upload-port COMx`
    (if it can't connect: hold BOOT, tap RST, let go of BOOT, try again).
-5. `npm start` here. The screen fills with your chats.
+4. `npm start` here. The screen fills with your chats.
+
+Stock firmware shows your chats and takes your answers to prompts. A few things need my
+firmware patches, which aren't published (see About this repo): typing and voice notes from
+the deck, Tailscale, the red hat, and exact colours.
 
 ## What it shows
 
@@ -85,9 +95,9 @@ Once, with the deck on the PC's USB and the bridge running:
 
 ## Away from home
 
-Over a phone's hotspot the deck reaches the PC through Tailscale. The PC must be on
-Tailscale (it is: 100.64.0.10) and on; the deck tries the home addresses first and
-Tailscale only when they don't answer.
+Over a phone's hotspot the deck reaches the PC through Tailscale (this needs my firmware
+patches). The PC must be on Tailscale and switched on; the deck tries the home addresses
+first and Tailscale only when they don't answer.
 
 Once, with the deck on the PC's USB and the bridge running:
 
@@ -112,3 +122,18 @@ Once, with the deck on the PC's USB and the bridge running:
 
 A logon task, `DeskDeck`, runs `wscript.exe //B start.vbs` from this folder (the bridge, no window, output in `deck.out`; without `//B` it can hang).
 Remove it with `Unregister-ScheduledTask DeskDeck -Confirm:$false`.
+
+## About this repo
+
+This is the bridge from my own desk, with its git history kept. Commit dates are real. Client
+names and local paths were replaced throughout, and my working notes were left out.
+
+Two things are not in this repo, because they build on agents-deck's code and agents-deck has
+no license file:
+
+- `link.proto`, its message schema. `npm install` downloads it from agents-deck at the commit
+  I built on, adds my messages (Say, Voice, TailnetConfig and two colour fields) and checks both
+  hashes. The code is in `tools/link-proto.mjs`.
+- My 20 firmware patches. They keep the deck on the next question after you answer, let you pick
+  Wi-Fi and type to a chat on the deck itself, run Tailscale on the board over WireGuard, and
+  record voice notes from the deck's mic over I2S.

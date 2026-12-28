@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node deck.mjs",
     "dry": "node deck.mjs --dry",
-    "test": "node --test"
+    "test": "node --test",
+    "postinstall": "node tools/link-proto.mjs",
+    "link-proto": "node tools/link-proto.mjs"
   },
   "dependencies": {
     "@peculiar/x509": "^3.1.0",

@@ -1,6 +1,6 @@
 // Text typed on the deck, into a VS Code chat.
 // Chats message each other over a pipe whose wire format is private to Claude Code, so the bridge
-// asks a one-shot `claude -p` to do it with SendMessage. Two things make it land (LEARNINGS 2026-11-11):
+// asks a one-shot `claude -p` to do it with SendMessage. Two things make it land (learned 2026-11-11):
 // the sender runs in bypass mode (otherwise the chat holds the message for approval), and `--tools`
 // limits that bypass run to messaging. "[deck] " in front marks it as typed on the deck.
 import fs from "node:fs";

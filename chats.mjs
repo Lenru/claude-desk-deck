@@ -18,7 +18,7 @@ const UNSEEN_MS = 30 * 60_000;    // a finished reply stays "hungry" this long
 const TAIL = 300_000;
 
 // Hats by the brand at the front of the tab name ("Acme · weekly posts").
-// Colours are the names the panel firmware knows; red needs firmware-patches 0004+.
+// Colours are the names the panel firmware knows; red needs my firmware patches (not published here).
 const BRANDS = {
   acme: { shape: "beanie", color: "teal" },
   globex: { shape: "cap", color: "purple" },
